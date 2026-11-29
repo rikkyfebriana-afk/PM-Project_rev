@@ -7,6 +7,8 @@ import { getCurrentUser, isLocalDemoMode } from '@/lib/auth/session';
 import { hasFullAccess } from '@/lib/auth/roles';
 import { prisma } from '@/lib/prisma';
 import { editableProjectWhere } from '@/lib/projects/access';
+import { assertProjectReadyToClose } from '@/lib/project-hub/transactions';
+import { ProjectHubError } from '@/lib/project-hub/validation';
 import type { ProjectActionState } from '@/lib/projects/action-state';
 import {
   projectFormSchema,
@@ -95,6 +97,8 @@ async function validateManager(projectManagerId: string | null) {
 }
 
 function mutationError(error: unknown): ProjectActionState {
+  if (error instanceof ProjectHubError)
+    return { status: 'error', message: error.message };
   if (
     typeof error === 'object' &&
     error !== null &&
@@ -114,6 +118,7 @@ function mutationError(error: unknown): ProjectActionState {
 }
 
 function revalidateProjectViews() {
+  revalidatePath('/projects/[id]', 'page');
   revalidatePath('/invoices');
   revalidatePath('/time-plan');
   revalidatePath('/customer-po');
@@ -206,6 +211,8 @@ export async function updateProjectAction(
   }
   try {
     const result = await prisma.$transaction(async (transaction) => {
+      await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id},0))`;
+      await transaction.$queryRaw`SELECT "id" FROM "Project" WHERE "id"=${id} AND "deletedAt" IS NULL FOR UPDATE`;
       const current = await transaction.project.findFirst({
         where: { id, ...editableProjectWhere(user) },
         select: {
@@ -225,6 +232,8 @@ export async function updateProjectAction(
       if (!current) return { outcome: 'not-found' as const };
       if (current.updatedAt.toISOString() !== updatedAt)
         return { outcome: 'conflict' as const };
+      if (parsed.data.status === 'CLOSED')
+        await assertProjectReadyToClose(transaction, current.id);
       if (
         current.timePlanActive &&
         !current.progressPct.eq(parsed.data.progressPct)
@@ -255,10 +264,7 @@ export async function updateProjectAction(
       const hasLedger = await transaction.costEntry.count({
         where: { projectId: current.id },
       });
-      if (
-        hasLedger &&
-        !current.actualCost.eq(parsed.data.actualCost)
-      )
+      if (hasLedger && !current.actualCost.eq(parsed.data.actualCost))
         return { outcome: 'ledger-conflict' as const };
       const updated = await transaction.project.updateMany({
         where: {
@@ -373,7 +379,8 @@ export async function archiveProjectAction(
   if (!hasFullAccess(user.role))
     return {
       status: 'error',
-      message: 'Hanya Admin atau Project Manager yang dapat mengarsipkan project.',
+      message:
+        'Hanya Admin atau Project Manager yang dapat mengarsipkan project.',
     };
 
   const id = String(formData.get('id') ?? '');
@@ -383,6 +390,8 @@ export async function archiveProjectAction(
 
   try {
     const outcome = await prisma.$transaction(async (transaction) => {
+      await transaction.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id},0))`;
+      await transaction.$queryRaw`SELECT "id" FROM "Project" WHERE "id"=${id} AND "deletedAt" IS NULL FOR UPDATE`;
       const current = await transaction.project.findFirst({
         where: { id, deletedAt: null },
         select: { id: true, code: true, updatedAt: true },

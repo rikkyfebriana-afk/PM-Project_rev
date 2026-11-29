@@ -7,7 +7,6 @@ import {
   BriefcaseBusiness,
   ChevronDown,
   ClipboardCheck,
-  Factory,
   FileSpreadsheet,
   LayoutDashboard,
   LogOut,
@@ -15,8 +14,6 @@ import {
   ReceiptText,
   Settings,
   ShieldCheck,
-  Truck,
-  Wrench,
 } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -34,10 +31,6 @@ const navigation = [
   { label: 'BoQ', href: '/boq', icon: FileSpreadsheet },
   { label: 'Materials', href: '/materials', icon: Boxes },
   { label: 'Stok Gudang', href: '/warehouse', icon: Boxes },
-  { label: 'Production', href: '/production', icon: Factory },
-  { label: 'FAT', href: '/fat', icon: ClipboardCheck },
-  { label: 'Delivery', href: '/delivery', icon: Truck },
-  { label: 'Site Work', href: '/site-work', icon: Wrench },
   { label: 'Finance', href: '/finance', icon: BarChart3 },
   { label: 'Status Invoice', href: '/invoices', icon: ReceiptText },
   { label: 'Reports', href: '/reports', icon: PackageCheck },
@@ -74,7 +67,14 @@ export function WorkspaceShell({ children, user }: WorkspaceShellProps) {
     : (visibleNavigation.find(
         (item) =>
           pathname === item.href || pathname.startsWith(`${item.href}/`),
-      )?.label ?? (pathname === '/settings' ? 'Settings' : 'Workspace'));
+      )?.label ??
+      {
+        '/production': 'Fabrication — lintas proyek',
+        '/fat': 'FAT — lintas proyek',
+        '/delivery': 'Delivery — lintas proyek',
+        '/site-work': 'Site Work — lintas proyek',
+      }[pathname] ??
+      (pathname === '/settings' ? 'Settings' : 'Workspace'));
   const initials = user.displayName
     .split(/\s+/)
     .map((part) => part[0])

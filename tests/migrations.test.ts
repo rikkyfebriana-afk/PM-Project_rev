@@ -250,9 +250,64 @@ test('all PostgreSQL migrations apply and protect baseline, project links and co
     }>(
       `SELECT tablename, rowsecurity FROM pg_tables WHERE schemaname='public'`,
     );
-    assert.equal(security.rows.length, 21);
+    assert.equal(security.rows.length, 23);
     assert.ok(security.rows.every((row) => row.rowsecurity));
+    await db.exec(`INSERT INTO "ProjectSite" (id,"projectId",code,name,"updatedAt") VALUES ('hub-db-site','legacy','SITE','Hub fixture site',now());
+      INSERT INTO "ProjectPackage" (id,"projectId","siteId",code,name,unit,quantity,template,"requiredPhases","updatedAt") VALUES ('hub-db-package','legacy','hub-db-site','PACK','Hub fixture package','PCS',5,'SUPPLY',ARRAY['DELIVERY'],now());`);
+    await assert.rejects(
+      db.exec(
+        `UPDATE "ProjectPackage" SET "projectId"='p2' WHERE id='hub-db-package'`,
+      ),
+      /foreign key constraint/,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "ProjectPackage" SET quantity=0 WHERE id='hub-db-package'`,
+      ),
+      /check constraint/,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "ProjectPackage" SET "requiredPhases"=ARRAY['UNKNOWN'] WHERE id='hub-db-package'`,
+      ),
+      /check constraint/,
+    );
+    await db.exec(
+      `INSERT INTO "Milestone" (id,"projectId","packageId",phase,title,"plannedDate","targetQty","actualQty","acceptedQty",details,"updatedAt") VALUES ('hub-db-operation','legacy','hub-db-package','DELIVERY','Hub fixture shipment','2026-11-29',5,0,0,'{}',now());`,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "Milestone" SET "planTaskId"='t2' WHERE id='hub-db-operation'`,
+      ),
+      /foreign key constraint/,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "Milestone" SET "actualQty"=6 WHERE id='hub-db-operation'`,
+      ),
+      /check constraint/,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "Milestone" SET "acceptedQty"=1 WHERE id='hub-db-operation'`,
+      ),
+      /check constraint/,
+    );
+    await assert.rejects(
+      db.exec(
+        `UPDATE "Milestone" SET "progressPct"=25 WHERE id='hub-db-operation'`,
+      ),
+      /check constraint/,
+    );
     await db.exec('SET ROLE anon');
+    await assert.rejects(
+      db.query('SELECT * FROM public."ProjectSite"'),
+      /permission denied/,
+    );
+    await assert.rejects(
+      db.query('SELECT * FROM public."ProjectPackage"'),
+      /permission denied/,
+    );
     await assert.rejects(
       db.query('SELECT * FROM public."Invoice"'),
       /permission denied/,
@@ -294,6 +349,14 @@ test('all PostgreSQL migrations apply and protect baseline, project links and co
       /permission denied/,
     );
     await db.exec('RESET ROLE; SET ROLE authenticated');
+    await assert.rejects(
+      db.query('SELECT * FROM public."ProjectSite"'),
+      /permission denied/,
+    );
+    await assert.rejects(
+      db.query('SELECT * FROM public."ProjectPackage"'),
+      /permission denied/,
+    );
     await assert.rejects(
       db.query('SELECT * FROM public."Invoice"'),
       /permission denied/,

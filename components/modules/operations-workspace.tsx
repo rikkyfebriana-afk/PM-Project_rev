@@ -1,4 +1,5 @@
 'use client';
+import Link from 'next/link';
 import { useActionState, useState } from 'react';
 import { saveOperation, saveActionItem } from '@/app/actions/operations';
 import type {
@@ -18,7 +19,7 @@ import {
 } from './workspace-ui';
 import { DocumentUpload } from './document-upload';
 
-function OperationForm({
+export function OperationForm({
   data,
   phases,
   record,
@@ -354,6 +355,12 @@ export function OperationsWorkspace({
               </span>
             </div>
             <h3 className="mt-3 text-lg font-semibold">{r.title}</h3>
+            <Link
+              href={`/projects/${encodeURIComponent(r.projectId)}`}
+              className="mt-2 inline-block text-xs font-semibold text-teal-800 underline"
+            >
+              Buka detail proyek {r.projectCode}
+            </Link>
             <p className="mt-2 text-xs text-slate-500">
               Target {r.plannedDate} · {r.responsible || 'PIC belum ditetapkan'}
             </p>

@@ -3,6 +3,7 @@ export type DashboardHealthFilter = 'All' | DashboardHealth;
 
 export type DashboardProject = {
   id: string;
+  projectId?: string;
   name: string;
   city: string;
   progress: number;

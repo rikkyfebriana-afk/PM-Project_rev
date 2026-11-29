@@ -86,6 +86,7 @@ export async function saveCustomerPo(
         },
       });
     });
+    revalidatePath('/projects/[id]', 'page');
     for (const path of [
       '/customer-po',
       '/projects',

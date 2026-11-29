@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 
 import { getCurrentUser, isLocalDemoMode } from '@/lib/auth/session';
 import { hasFullAccess } from '@/lib/auth/roles';
@@ -115,5 +116,6 @@ export async function POST(
     return { id: document.id, status: 'READY' as const };
   });
 
+  revalidatePath(`/projects/${document.projectId}`);
   return NextResponse.json({ document: result });
 }

@@ -22,6 +22,7 @@ export type OperationRecord = {
   updatedAt: string;
   documents: { id: string; originalName: string; category: string }[];
   canEdit: boolean;
+  packageId?: string | null;
 };
 export type ActionRecord = {
   id: string;
@@ -35,6 +36,7 @@ export type ActionRecord = {
   dueAt: string;
   updatedAt: string;
   canEdit: boolean;
+  responsible?: string;
 };
 export type OperationsData = {
   demoMode: boolean;
@@ -98,7 +100,7 @@ export async function getOperationsData(
       actions,
     };
   }
-  const scope = accessibleProjectWhere(user,'OPERATIONS');
+  const scope = accessibleProjectWhere(user, 'OPERATIONS');
   const [projects, rows, actions] = await Promise.all([
     prisma.project.findMany({
       where: scope,
@@ -111,7 +113,11 @@ export async function getOperationsData(
       include: {
         project: { select: { code: true, projectManagerId: true } },
         documents: {
-          where: { status: 'READY', deletedAt: null, project:{is:accessibleProjectWhere(user,'DOCUMENTS')} },
+          where: {
+            status: 'READY',
+            deletedAt: null,
+            project: { is: accessibleProjectWhere(user, 'DOCUMENTS') },
+          },
           select: { id: true, originalName: true, category: true },
         },
       },
@@ -146,7 +152,8 @@ export async function getOperationsData(
       responsible: r.responsible ?? '',
       updatedAt: r.updatedAt.toISOString(),
       documents: r.documents,
-      canEdit: editable,
+      packageId: r.packageId,
+      canEdit: editable && !r.packageId,
     })),
     actions: actions.map((r) => ({
       id: r.id,

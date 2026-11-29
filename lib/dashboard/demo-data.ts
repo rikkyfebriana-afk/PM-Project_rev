@@ -204,6 +204,7 @@ export const demoDashboardData: DashboardData = {
   ],
   projects: demoProjects.map((project) => ({
     id: project.code,
+    projectId: project.id,
     name: project.name,
     city: project.address?.split(',')[0] ?? '—',
     progress: project.progressPct,

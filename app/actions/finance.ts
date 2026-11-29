@@ -10,6 +10,7 @@ import type { MutationState } from '@/lib/operations/validation';
 import { costSchema, budgetSchema } from '@/lib/finance/validation';
 
 function refresh() {
+  revalidatePath('/projects/[id]', 'page');
   revalidatePath('/customer-po');
   for (const p of ['/finance', 'dashboard', '/projects', '/reports'])
     revalidatePath(p.startsWith('/') ? p : `/${p}`);

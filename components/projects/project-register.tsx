@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -352,9 +354,13 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                               <FolderKanban className="size-4" />
                             </span>
                             <span>
-                              <strong className="block text-xs text-[#243847]">
+                              <Link
+                                href={`/projects/${encodeURIComponent(project.id)}`}
+                                aria-label={`Buka detail proyek ${project.code}`}
+                                className="block text-xs font-semibold text-[#243847] underline-offset-4 hover:text-teal-800 hover:underline"
+                              >
                                 {project.name}
-                              </strong>
+                              </Link>
                               <small className="mt-1 block font-mono text-[10px] text-[#8a969f]">
                                 {project.code} ·{' '}
                                 {project.clientName ?? 'No client'}
@@ -439,7 +445,13 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                         {project.code}
                       </p>
                       <h3 className="mt-1 text-sm font-semibold text-[#263a48]">
-                        {project.name}
+                        <Link
+                          href={`/projects/${encodeURIComponent(project.id)}`}
+                          aria-label={`Buka detail proyek ${project.code}`}
+                          className="underline-offset-4 hover:text-teal-800 hover:underline"
+                        >
+                          {project.name}
+                        </Link>
                       </h3>
                       <p className="mt-1 text-[10px] text-[#87949d]">
                         {project.clientName ?? 'No client assigned'}

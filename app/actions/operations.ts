@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { getCurrentUser, isLocalDemoMode } from '@/lib/auth/session';
 import { prisma } from '@/lib/prisma';
+import { hasFullAccess } from '@/lib/auth/roles';
 import {
   operationSchema,
   actionSchema,
@@ -10,6 +11,7 @@ import {
 import { lockEditableProject } from '@/lib/operations/transaction';
 
 function refresh() {
+  revalidatePath('/projects/[id]', 'page');
   for (const path of [
     '/production',
     '/fat',
@@ -26,7 +28,7 @@ export async function saveOperation(
   form: FormData,
 ): Promise<MutationState> {
   const user = await getCurrentUser();
-  if (!user || user.role === 'VIEWER' || isLocalDemoMode())
+  if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
     return {
       status: 'error',
       message: 'Akses simpan tidak tersedia untuk sesi ini.',
@@ -40,7 +42,9 @@ export async function saveOperation(
   const { id, updatedAt, ...v } = parsed.data;
   try {
     await prisma.$transaction(async (tx) => {
-      await lockEditableProject(tx, v.projectId, user);
+      const project = await lockEditableProject(tx, v.projectId, user);
+      if (['CLOSED', 'CANCELLED'].includes(project.status))
+        throw new Error('Buka kembali proyek sebelum mengubah milestone.');
       const current = id
         ? await tx.milestone.findFirst({
             where: { id, projectId: v.projectId },
@@ -48,6 +52,10 @@ export async function saveOperation(
         : null;
       if (id && (!current || current.updatedAt.toISOString() !== updatedAt))
         throw new Error('Data sudah berubah. Muat ulang sebelum menyimpan.');
+      if (current?.packageId)
+        throw new Error(
+          'Batch paket dikelola melalui halaman detail proyek agar jumlah realisasi dan hubungan tahap tetap terjaga.',
+        );
       if (current && current.phase !== v.phase)
         throw new Error(
           'Fase record tidak dapat diganti. Buat record baru pada fase yang sesuai.',
@@ -147,7 +155,7 @@ export async function saveActionItem(
   form: FormData,
 ): Promise<MutationState> {
   const user = await getCurrentUser();
-  if (!user || user.role === 'VIEWER' || isLocalDemoMode())
+  if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
     return {
       status: 'error',
       message: 'Akses simpan tidak tersedia untuk sesi ini.',
@@ -161,7 +169,9 @@ export async function saveActionItem(
   const { id, updatedAt, ...v } = parsed.data;
   try {
     await prisma.$transaction(async (tx) => {
-      await lockEditableProject(tx, v.projectId, user);
+      const project = await lockEditableProject(tx, v.projectId, user);
+      if (['CLOSED', 'CANCELLED'].includes(project.status))
+        throw new Error('Buka kembali proyek sebelum mengubah tindak lanjut.');
       const current = id
         ? await tx.actionItem.findFirst({
             where: { id, projectId: v.projectId },
@@ -179,6 +189,15 @@ export async function saveActionItem(
         if (milestone.status === 'COMPLETED' && v.status !== 'RESOLVED')
           throw new Error(
             'Buka kembali milestone sebelum menambah atau membuka punch list.',
+          );
+        if (
+          milestone.packageId &&
+          ['FAT', 'BAST'].includes(milestone.phase ?? '') &&
+          milestone.actualQty?.gt(0) &&
+          v.status !== 'RESOLVED'
+        )
+          throw new Error(
+            'Kurangi atau buka kembali realisasi FAT/BAST terkait melalui detail proyek sebelum menambah temuan terbuka.',
           );
       }
       const data = {

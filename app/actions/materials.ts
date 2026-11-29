@@ -177,6 +177,7 @@ export async function updateMaterialAction(
       };
 
     revalidatePath('/materials');
+    revalidatePath('/projects/[id]', 'page');
     revalidatePath('/boq/materials');
     revalidatePath('/warehouse');
     revalidatePath('/dashboard');

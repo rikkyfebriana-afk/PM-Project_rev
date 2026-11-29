@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import pg from 'pg';
 import { smokeMaterialOrders, smokeBoqCosting } from './smoke-material-orders.ts';
+import { smokeProjectHub } from './smoke-project-hub.ts';
 
 // End-to-end requests against the isolated fixture, using the real server-rendered action forms.
 const base = 'http://localhost:3001';
@@ -1406,6 +1407,7 @@ try {
   } finally {await warehouseDb.end();}
   await smokeMaterialOrders({request,post,login,actionStateForm,approveViaHttp});
   await smokeBoqCosting({request,post,login,actionStateForm,approveViaHttp});
+  await smokeProjectHub({request,post,login,actionStateForm});
   console.log('All HTTP acceptance checks passed.');
 } catch (error) {
   console.error(error instanceof Error ? error.stack : error);

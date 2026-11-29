@@ -95,6 +95,7 @@ export async function syncBoqBudgetAction(
       },
       { timeout: 20_000 },
     );
+    revalidatePath('/projects/[id]', 'page');
     for (const path of [
       '/boq',
       '/finance',

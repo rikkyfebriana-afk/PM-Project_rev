@@ -321,6 +321,7 @@ export async function getDashboardData(
               .toNumber();
         return {
           id: project.code,
+          projectId: project.id,
           name: project.name,
           city: cityFromAddress(project.address, '—'),
           progress: project.progressPct.toNumber(),

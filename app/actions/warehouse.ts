@@ -20,6 +20,7 @@ const denied: MutationState = {
   message: 'Stok gudang hanya dapat dikelola Admin atau Project Manager.',
 };
 function refresh() {
+  revalidatePath('/projects/[id]', 'page');
   for (const path of [
     '/warehouse',
     '/materials',

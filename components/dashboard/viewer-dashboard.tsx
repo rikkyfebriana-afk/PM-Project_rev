@@ -331,7 +331,13 @@ export async function ViewerDashboard({ user }: { user: CurrentUser }) {
                         {project.code}
                       </p>
                       <p className="mt-1 break-words font-medium leading-6 text-slate-900">
-                        {project.name}
+                        <Link
+                          href={`/projects/${encodeURIComponent(project.id)}`}
+                          aria-label={`Buka detail proyek ${project.code}`}
+                          className="underline-offset-4 hover:text-teal-800 hover:underline"
+                        >
+                          {project.name}
+                        </Link>
                       </p>
                     </th>
                     <td className="min-w-40 max-w-[220px] break-words px-4 py-4 text-slate-600">

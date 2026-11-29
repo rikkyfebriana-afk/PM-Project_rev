@@ -19,6 +19,7 @@ const identity = z.object({
   updatedAt: z.string().datetime(),
 });
 function refresh() {
+  revalidatePath('/projects/[id]', 'page');
   for (const p of ['/time-plan', '/projects', '/dashboard', '/reports'])
     revalidatePath(p);
 }
@@ -69,6 +70,24 @@ export async function savePlanTask(
       const old = rows.find((t) => t.id === id);
       if (id && !old)
         throw new Error('Pekerjaan tidak ditemukan pada proyek ini.');
+      if (old) {
+        const linked = await tx.milestone.findFirst({
+          where: { projectId, planTaskId: old.id },
+          select: { id: true, phase: true },
+        });
+        if (
+          linked &&
+          (old.phase !== fields.phase ||
+            !old.progressPct.eq(fields.progressPct) ||
+            (old.actualStart?.toISOString().slice(0, 10) ?? '') !==
+              fields.actualStart ||
+            (old.actualFinish?.toISOString().slice(0, 10) ?? '') !==
+              fields.actualFinish)
+        )
+          throw new Error(
+            'Fase, progress, dan tanggal aktual pekerjaan ini mengikuti batch operasional. Perbarui melalui detail proyek.',
+          );
+      }
       const taskId = id || randomUUID();
       const candidate = { ...fields, id: taskId };
       const plan = [
@@ -159,6 +178,15 @@ export async function archivePlanTask(
       });
       const task = rows.find((t) => t.id === id);
       if (!task) throw new Error('Pekerjaan tidak ditemukan.');
+      if (
+        await tx.milestone.findFirst({
+          where: { projectId, planTaskId: id },
+          select: { id: true },
+        })
+      )
+        throw new Error(
+          'Pekerjaan masih terhubung ke batch operasional. Hubungan harus dilepas dari batch yang belum memiliki realisasi sebelum diarsipkan.',
+        );
       if (rows.some((t) => t.predecessorId === id))
         throw new Error(
           'Pekerjaan masih menjadi pendahulu. Perbarui pekerjaan penerus terlebih dahulu.',

@@ -192,6 +192,8 @@ model Project {
   invoices         Invoice[]
   quotationId      String?
   quotation        Quotation? @relation(fields: [quotationId], references: [id], onDelete: Restrict)
+  sites            ProjectSite[]
+  packages         ProjectPackage[]
 
   @@index([quotationId])
   @@index([status, health])
@@ -253,6 +255,7 @@ model PlanTask {
   project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   predecessor PlanTask? @relation("PlanDependency", fields: [predecessorId, projectId], references: [id, projectId], onDelete: NoAction, onUpdate: NoAction)
   successors PlanTask[] @relation("PlanDependency")
+  packageOperations Milestone[] @relation("PackagePlanTask")
 
   @@unique([id, projectId])
   @@index([projectId, archivedAt, sortOrder])
@@ -441,14 +444,70 @@ model Milestone {
   notes       String?
   referenceNo String?
   responsible String?
+  packageId String?
+  planTaskId String?
+  targetQty Decimal? @db.Decimal(18, 4)
+  actualQty Decimal? @db.Decimal(18, 4)
+  acceptedQty Decimal? @db.Decimal(18, 4)
+  plannedStart DateTime? @db.Date
+  actualStart DateTime? @db.Date
+  actualFinish DateTime? @db.Date
+  details Json?
+  requestId String? @unique
+  payloadHash String?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
   documents   Document[]
   punchItems  ActionItem[]
+  package ProjectPackage? @relation(fields:[packageId,projectId],references:[id,projectId],onDelete:Restrict,onUpdate:Cascade)
+  planTask PlanTask? @relation("PackagePlanTask",fields:[planTaskId,projectId],references:[id,projectId],onDelete:Restrict,onUpdate:Cascade)
 
+  @@unique([planTaskId,projectId])
+  @@index([packageId,projectId])
   @@index([projectId, plannedDate])
   @@index([status, plannedDate])
+}
+
+model ProjectSite {
+  id String @id @default(cuid())
+  projectId String
+  code String
+  name String
+  address String @default("")
+  responsible String @default("")
+  notes String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project Project @relation(fields:[projectId],references:[id],onDelete:Restrict)
+  packages ProjectPackage[]
+  @@unique([id,projectId])
+  @@unique([projectId,code])
+}
+
+model ProjectPackage {
+  id String @id @default(cuid())
+  projectId String
+  siteId String?
+  code String
+  name String
+  unit String
+  quantity Decimal @db.Decimal(18,4)
+  serialNumbers String @default("")
+  responsible String @default("")
+  template String @default("INSTALLATION")
+  requiredPhases String[]
+  plannedStart DateTime? @db.Date
+  plannedFinish DateTime? @db.Date
+  notes String @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  project Project @relation(fields:[projectId],references:[id],onDelete:Restrict)
+  site ProjectSite? @relation(fields:[siteId,projectId],references:[id,projectId],onDelete:Restrict,onUpdate:Cascade)
+  operations Milestone[]
+  @@unique([id,projectId])
+  @@unique([projectId,code])
+  @@index([siteId,projectId])
 }
 
 model ActionItem {

@@ -370,6 +370,7 @@ export async function commitBoqImportAction(
     }
 
     revalidatePath('/boq');
+    revalidatePath('/projects/[id]', 'page');
     return {
       status: 'success',
       message: `BoQ versi ${outcome.boq.version} berhasil diimpor.`,
@@ -680,6 +681,7 @@ export async function approveBoqRevisionAction(
     }
 
     revalidatePath('/boq');
+    revalidatePath('/projects/[id]', 'page');
     revalidatePath('/materials');
     revalidatePath('/warehouse');
     revalidatePath('/dashboard');

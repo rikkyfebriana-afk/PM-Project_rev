@@ -21,7 +21,7 @@ export const phaseLabels: Record<ProjectPhaseValue, string> = {
   PLANNING: 'Planning',
   ENGINEERING: 'Engineering',
   PROCUREMENT: 'Procurement',
-  PRODUCTION: 'Production',
+  PRODUCTION: 'Fabrication',
   FAT: 'FAT',
   DELIVERY: 'Delivery',
   INSTALLATION: 'Installation',

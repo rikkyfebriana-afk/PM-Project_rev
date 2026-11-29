@@ -739,6 +739,14 @@ export function DashboardClient({ data }: { data: DashboardData }) {
                             {project.id} · {project.city}
                           </span>
                         </button>
+                        {project.projectId && (
+                          <Link
+                            href={`/projects/${encodeURIComponent(project.projectId)}`}
+                            className={`mt-2 inline-block text-xs font-semibold text-teal-800 underline ${focusClass}`}
+                          >
+                            Buka detail proyek
+                          </Link>
+                        )}
                       </th>
                       <td className="px-4 py-4">
                         <div className="flex min-w-[120px] items-center gap-3">
@@ -800,6 +808,14 @@ export function DashboardClient({ data }: { data: DashboardData }) {
                     <HealthBadge health={project.health} />
                   </div>
                   <div className="grid grid-cols-3 gap-3 text-xs">
+                    {project.projectId && (
+                      <Link
+                        href={`/projects/${encodeURIComponent(project.projectId)}`}
+                        className={`col-span-3 text-xs font-semibold text-teal-800 underline ${focusClass}`}
+                      >
+                        Buka detail proyek
+                      </Link>
+                    )}
                     <div>
                       <p className="text-slate-500">Progres</p>
                       <p className="mt-1 font-mono font-semibold">

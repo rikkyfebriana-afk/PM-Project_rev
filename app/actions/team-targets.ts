@@ -55,7 +55,7 @@ export async function saveDailyTarget(_:MutationState,form:FormData):Promise<Mut
       await tx.auditLog.create({data:{userId:user.id,projectId:saved.projectId,entityType:'DailyTarget',entityId:saved.id,action:old?'DAILY_TARGET_UPDATED':'DAILY_TARGET_CREATED',metadata:{before:old?snapshot(old):null,after:snapshot(saved),rescheduleReason}}});
       return 'Target harian tersimpan. Progress proyek tidak diubah.';
     },{timeout:15000});
-    revalidatePath('/team-targets'); return {status:'success',message};
+    revalidatePath('/team-targets'); revalidatePath('/projects/[id]', 'page'); return {status:'success',message};
   } catch(e) {return failure(e);}
 }
 export async function completeDailyTarget(_:MutationState,form:FormData):Promise<MutationState> {
@@ -70,6 +70,6 @@ export async function completeDailyTarget(_:MutationState,form:FormData):Promise
       const saved=await tx.dailyTarget.update({where:{id:old.id},data:{status:'DONE',actualQty:Prisma.Decimal.max(old.actualQty,old.targetQty),completedAt:old.completedAt??new Date(),version:{increment:1}}});
       await tx.auditLog.create({data:{userId:user.id,projectId:old.projectId,entityType:'DailyTarget',entityId:old.id,action:'DAILY_TARGET_COMPLETED',metadata:{before:snapshot(old),after:snapshot(saved)}}});
     },{timeout:15000});
-    revalidatePath('/team-targets'); return {status:'success',message:'Aktivitas selesai. Realisasi minimal disamakan dengan target; progress proyek tetap.'};
+    revalidatePath('/team-targets'); revalidatePath('/projects/[id]', 'page'); return {status:'success',message:'Aktivitas selesai. Realisasi minimal disamakan dengan target; progress proyek tetap.'};
   }catch(e){return failure(e);}
 }
