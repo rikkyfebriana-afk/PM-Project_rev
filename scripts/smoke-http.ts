@@ -7,6 +7,7 @@ import ExcelJS from 'exceljs';
 import pg from 'pg';
 import { smokeMaterialOrders, smokeBoqCosting } from './smoke-material-orders.ts';
 import { smokeProjectHub } from './smoke-project-hub.ts';
+import { smokeBoardReports } from './smoke-board-reports.ts';
 
 // End-to-end requests against the isolated fixture, using the real server-rendered action forms.
 const base = 'http://localhost:3001';
@@ -158,6 +159,7 @@ try {
   });
   const anonymous = await request('/api/reports?type=portfolio&format=xlsx');
   assert.equal(anonymous.status, 401);
+  assert.equal((await request('/api/reports/board?format=pdf')).status, 401);
   assert.equal((await request('/customer-po')).status, 307);
   assert.equal((await request('/invoices')).status, 307);
   assert.equal((await request('/time-plan')).status, 307);
@@ -1408,6 +1410,7 @@ try {
   await smokeMaterialOrders({request,post,login,actionStateForm,approveViaHttp});
   await smokeBoqCosting({request,post,login,actionStateForm,approveViaHttp});
   await smokeProjectHub({request,post,login,actionStateForm});
+  await smokeBoardReports({request,login});
   console.log('All HTTP acceptance checks passed.');
 } catch (error) {
   console.error(error instanceof Error ? error.stack : error);

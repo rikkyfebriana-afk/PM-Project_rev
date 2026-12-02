@@ -1,6 +1,5 @@
 'use client';
 import { useState } from 'react';
-import type { ProjectRegisterData } from '@/lib/projects/types';
 import {
   WorkspaceIntro,
   Field,
@@ -8,7 +7,14 @@ import {
   buttonClass,
   panelClass,
 } from './workspace-ui';
-export function ReportsWorkspace({ data }: { data: ProjectRegisterData }) {
+export function ReportsWorkspace({
+  data,
+}: {
+  data: {
+    projects: { id: string; code: string; name: string }[];
+    demoMode: boolean;
+  };
+}) {
   const [type, setType] = useState('portfolio');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -38,9 +44,12 @@ export function ReportsWorkspace({ data }: { data: ProjectRegisterData }) {
     }
   }
   return (
-    <main className="mx-auto max-w-[1200px] space-y-6 p-4 pb-24 md:p-7">
+    <section
+      aria-label="Laporan rinci"
+      className="mx-auto max-w-[1440px] space-y-6 p-4 pb-24 md:p-7"
+    >
       <WorkspaceIntro
-        title="Reports"
+        title="Ekspor data rinci"
         description="Unduh snapshot portfolio, material, milestone operasional, atau ledger biaya dalam PDF dan Excel."
         demo={data.demoMode}
       />
@@ -111,6 +120,6 @@ export function ReportsWorkspace({ data }: { data: ProjectRegisterData }) {
           transaksi ledger.
         </p>
       </section>
-    </main>
+    </section>
   );
 }
