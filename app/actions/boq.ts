@@ -505,7 +505,7 @@ export async function approveBoqRevisionAction(
           select: { id: true },
         });
         if (removalCorrection) {
-          if (['CLOSED', 'CANCELLED'].includes(draft.project.status)) {
+          if (draft.project.status === 'CANCELLED') {
             reconciliationIssues.push(
               'Buka kembali proyek sebelum menyetujui koreksi hapus BoQ.',
             );

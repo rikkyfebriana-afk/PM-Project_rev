@@ -75,6 +75,8 @@ Kolom wajib: `Item No`, `Item Type`, `Description`, `Unit`, `Quantity`, dan `Uni
 
 **Hapus item yang salah:** tombol Hapus tersedia pada rincian BoQ (`/boq`) dan material baseline aktif (`/boq/materials`) untuk Admin/Project Manager. Isi alasan dan konfirmasi untuk membuat revisi Draft tanpa item terpilih, kemudian periksa serta Approve baseline. Revisi lama, material historis, dokumen, biaya aktual, dan mutasi gudang tetap tersimpan; tidak ada penghapusan permanen atau pengembalian stok otomatis. Budget dan daftar material aktif baru berubah setelah approval. Item dengan jumlah dipesan/diterima/terpasang/pengeluaran gudang yang masih positif harus dikoreksi terlebih dahulu; approval memeriksa kembali kondisi tersebut. Koreksi item terakhir menghasilkan Draft kosong dengan budget Rp 0 yang harus disetujui secara eksplisit. Permintaan ulang tidak menggandakan revisi, dan halaman lama atau Draft lain yang belum selesai akan menghasilkan pesan konflik.
 
+Koreksi juga tersedia untuk proyek **Closed** agar kesalahan BoQ dapat diperbaiki tanpa membuka kembali pekerjaan. Status penyelesaian, milestone, PO, invoice, dan biaya aktual tetap tersimpan; hanya baseline BoQ serta budget yang diperbarui setelah approval.
+
 ## Material Register
 
 Halaman `/materials` menampilkan kebutuhan material dari baseline BoQ yang telah disetujui, kuantitas ordered/received/installed, supplier, nomor PO, tanggal kebutuhan/ETA, status, dan indikator shortage/late ETA. Admin dan Project Manager dapat memperbarui progress material pada seluruh proyek; Viewer membaca sesuai izin. Perubahan memakai validasi server, optimistic locking, dan audit log.

@@ -83,6 +83,9 @@ export async function smokeBoqRemoval({
       `INSERT INTO "Material" (id,"projectId","boqItemId",code,"normalizedCode",description,unit,"requiredQty","updatedAt") VALUES ('remove-material','remove-project','remove-item','REMOVE-SKU','REMOVE-SKU','QA wrong material','PCS',1,now())`,
     );
     const initial = await material();
+    await db.query(
+      `UPDATE "Project" SET status='CLOSED',phase='CLOSED',"progressPct"=100,"actualFinish"=current_date WHERE id='remove-project'`,
+    );
     const payload = {
       materialId: 'remove-material',
       expectedMaterialUpdatedAt: initial.version,
@@ -98,6 +101,13 @@ export async function smokeBoqRemoval({
       'Viewer must not create corrections',
     );
     await login('smoke-pm');
+    const closedMaterialPage = await (
+      await request('/boq/materials?projectId=remove-project')
+    ).text();
+    assert.ok(
+      closedMaterialPage.includes('aria-label="Hapus REMOVE-SKU dari BoQ"'),
+      'Closed projects retain the explicit correction action',
+    );
     for (const patch of [
       { confirm: 'no' },
       { reason: 'x' },
@@ -303,6 +313,12 @@ export async function smokeBoqRemoval({
       2,
     );
     assert.equal(await budget(), '0.00');
+    assert.equal(
+      (await db.query(`SELECT status FROM "Project" WHERE id='remove-project'`))
+        .rows[0].status,
+      'CLOSED',
+      'Corrections do not reopen a completed project',
+    );
     console.log(
       'PASS BoQ removal: PM/Admin, Viewer denial, reason/confirmation, stale inputs, procurement guard, retry safety, immutable history, approval race, exact budgets and last-item correction',
     );

@@ -98,9 +98,9 @@ export async function removeBoqItemInTransaction(
     throw new BoqRemovalError(
       'Proyek tidak ditemukan atau akses edit ditolak.',
     );
-  if (project.status === 'CLOSED' || project.status === 'CANCELLED')
+  if (project.status === 'CANCELLED')
     throw new BoqRemovalError(
-      'Buka kembali proyek sebelum menghapus item BoQ.',
+      'Proyek dibatalkan. Buka kembali proyek sebelum mengoreksi item BoQ.',
     );
 
   const previous = await tx.auditLog.findUnique({ where: { id: auditId } });

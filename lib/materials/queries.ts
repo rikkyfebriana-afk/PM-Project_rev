@@ -200,7 +200,7 @@ export async function getMaterialWorkspaceData(
       hasFullAccess(user.role) &&
       material.isActive &&
       material.boqItem?.boq.status === 'APPROVED' &&
-      !['CLOSED', 'CANCELLED'].includes(material.project.status),
+      material.project.status !== 'CANCELLED',
     boqVersion: material.boqItem?.boq.version ?? null,
   }));
   return { demoMode: false, materials, metrics: metrics(materials) };
