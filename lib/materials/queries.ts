@@ -151,7 +151,7 @@ export async function getMaterialWorkspaceData(
   }
 
   const rows = await prisma.material.findMany({
-    where: { project: accessibleProjectWhere(user,'MATERIALS') },
+    where: { project: accessibleProjectWhere(user, 'MATERIALS') },
     orderBy: [
       { isActive: 'desc' },
       { status: 'asc' },
@@ -159,8 +159,20 @@ export async function getMaterialWorkspaceData(
       { code: 'asc' },
     ],
     include: {
-      project: { select: { code: true, name: true, projectManagerId: true } },
-      boqItem: { select: { itemNo: true } },
+      project: {
+        select: {
+          code: true,
+          name: true,
+          projectManagerId: true,
+          status: true,
+        },
+      },
+      boqItem: {
+        select: {
+          itemNo: true,
+          boq: { select: { version: true, status: true } },
+        },
+      },
     },
   });
   const materials: MaterialRecord[] = rows.map((material) => ({
@@ -184,6 +196,12 @@ export async function getMaterialWorkspaceData(
     isActive: material.isActive,
     updatedAt: material.updatedAt.toISOString(),
     canEdit: hasFullAccess(user.role),
+    canRemove:
+      hasFullAccess(user.role) &&
+      material.isActive &&
+      material.boqItem?.boq.status === 'APPROVED' &&
+      !['CLOSED', 'CANCELLED'].includes(material.project.status),
+    boqVersion: material.boqItem?.boq.version ?? null,
   }));
   return { demoMode: false, materials, metrics: metrics(materials) };
 }

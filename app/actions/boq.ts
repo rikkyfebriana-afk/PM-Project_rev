@@ -437,7 +437,9 @@ export async function approveBoqRevisionAction(
             status: 'DRAFT',
           },
           include: {
-            project: { select: { code: true, budgetValue: true } },
+            project: {
+              select: { code: true, budgetValue: true, status: true },
+            },
             items: { orderBy: [{ sortOrder: 'asc' }, { itemNo: 'asc' }] },
           },
         });
@@ -493,6 +495,43 @@ export async function approveBoqRevisionAction(
             .map((material) => [material.normalizedCode!, material]),
         );
         const reconciliationIssues: string[] = [];
+
+        const removalCorrection = await transaction.auditLog.findFirst({
+          where: {
+            projectId: draft.projectId,
+            entityId: draft.id,
+            action: 'BOQ_ITEM_REMOVAL_DRAFTED',
+          },
+          select: { id: true },
+        });
+        if (removalCorrection) {
+          if (['CLOSED', 'CANCELLED'].includes(draft.project.status)) {
+            reconciliationIssues.push(
+              'Buka kembali proyek sebelum menyetujui koreksi hapus BoQ.',
+            );
+          }
+          // Supply may change after the correction draft was prepared. The same
+          // project lock serializes approval with warehouse and supply updates.
+          for (const material of existingMaterials) {
+            if (
+              !material.isActive ||
+              !material.boqItemId ||
+              (material.normalizedCode &&
+                itemCodes.has(material.normalizedCode))
+            )
+              continue;
+            if (
+              material.orderedQty.gt(0) ||
+              material.receivedQty.gt(0) ||
+              material.installedQty.gt(0) ||
+              material.warehouseIssuedQty.gt(0)
+            ) {
+              reconciliationIssues.push(
+                `${material.code || material.description}: penghapusan ditolak karena sudah ada pemesanan atau pemakaian. Koreksi supply/retur terlebih dahulu.`,
+              );
+            }
+          }
+        }
 
         for (const item of materialItems) {
           const code = normalizedMaterialCode(item.itemCode!);

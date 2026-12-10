@@ -30,6 +30,8 @@ export type MaterialRecord = {
   isActive: boolean;
   updatedAt: string;
   canEdit: boolean;
+  canRemove?: boolean;
+  boqVersion?: number | null;
 };
 
 export type MaterialWorkspaceData = {

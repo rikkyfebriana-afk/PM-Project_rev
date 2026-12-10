@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { BoqRemovalDialog } from '@/components/boq/boq-removal-dialog';
 import { Input } from '@/components/ui/input';
 import {
   NativeSelect,
@@ -288,8 +289,20 @@ export function MaterialRegister({
   const [status, setStatus] = useState<'ALL' | MaterialStatusValue>('ALL');
   const [activeOnly, setActiveOnly] = useState(true);
   const [editorId, setEditorId] = useState<string | null>(null);
+  const [removalMaterial, setRemovalMaterial] = useState<MaterialRecord | null>(
+    null,
+  );
   const editorMaterial =
     data.materials.find((item) => item.id === editorId) ?? null;
+
+  function canRemoveMaterial(material: MaterialRecord) {
+    return (
+      !data.demoMode &&
+      material.canEdit &&
+      material.isActive &&
+      material.canRemove === true
+    );
+  }
 
   useEffect(() => {
     if (!editorId) return;
@@ -591,16 +604,30 @@ export function MaterialRegister({
                   </td>
                   <td className="px-4 py-4 text-right align-top">
                     {material.canEdit && material.isActive ? (
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => setEditorId(material.id)}
-                        aria-label={`Update ${material.code || material.description}`}
-                        className="rounded-none"
-                      >
-                        <Edit3 />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setEditorId(material.id)}
+                          aria-label={`Update ${material.code || material.description}`}
+                          className="rounded-none"
+                        >
+                          <Edit3 />
+                        </Button>
+                        {canRemoveMaterial(material) && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => setRemovalMaterial(material)}
+                            aria-label={`Hapus ${material.code || material.description} dari BoQ`}
+                            className="rounded-none"
+                          >
+                            Hapus
+                          </Button>
+                        )}
+                      </div>
                     ) : (
                       <span className="text-[#9da8ae]">—</span>
                     )}
@@ -653,14 +680,27 @@ export function MaterialRegister({
                 <span>{readiness(material)}%</span>
               </div>
               {material.canEdit && material.isActive && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditorId(material.id)}
-                  className="mt-4 w-full rounded-none"
-                >
-                  <Edit3 /> Update supply
-                </Button>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setEditorId(material.id)}
+                    className="w-full flex-1 rounded-none"
+                  >
+                    <Edit3 /> Update supply
+                  </Button>
+                  {canRemoveMaterial(material) && (
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      onClick={() => setRemovalMaterial(material)}
+                      aria-label={`Hapus ${material.code || material.description} dari BoQ`}
+                      className="w-full flex-1 rounded-none"
+                    >
+                      Hapus dari BoQ
+                    </Button>
+                  )}
+                </div>
               )}
             </article>
           ))}
@@ -681,6 +721,23 @@ export function MaterialRegister({
           </div>
         )}
       </section>
+      {removalMaterial && (
+        <BoqRemovalDialog
+          key={removalMaterial.id}
+          target={{
+            source: 'material',
+            materialId: removalMaterial.id,
+            expectedMaterialUpdatedAt: removalMaterial.updatedAt,
+            projectCode: removalMaterial.projectCode,
+            projectName: removalMaterial.projectName,
+            description: removalMaterial.description,
+            itemCode: removalMaterial.code,
+            revisionVersion: removalMaterial.boqVersion ?? null,
+            revisionStatus: 'APPROVED',
+          }}
+          onClose={() => setRemovalMaterial(null)}
+        />
+      )}
     </main>
   );
 }

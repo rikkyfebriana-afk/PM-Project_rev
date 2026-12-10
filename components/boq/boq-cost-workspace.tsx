@@ -9,6 +9,10 @@ import { exactPoMoney } from '@/lib/finance/po-summary';
 import { idleState } from '@/lib/operations/validation';
 import { Button } from '@/components/ui/button';
 import {
+  BoqRemovalDialog,
+  type BoqRemovalTarget,
+} from '@/components/boq/boq-removal-dialog';
+import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
@@ -36,6 +40,9 @@ function quantity(value: string | null) {
 export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [removalTarget, setRemovalTarget] = useState<BoqRemovalTarget | null>(
+    null,
+  );
   const [state, formAction, pending] = useActionState(
     syncBoqBudgetAction,
     idleState,
@@ -47,6 +54,15 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
   );
   const revisions = data.boqs.filter(
     (boq) => boq.projectId === costing?.projectId,
+  );
+  const canRemove =
+    data.canApprove &&
+    !data.demoMode &&
+    selectedProject?.canEdit === true &&
+    (revision?.status === 'DRAFT' || revision?.status === 'APPROVED');
+  const latestVersion = Math.max(
+    revision?.version ?? 0,
+    ...revisions.map((boq) => boq.version),
   );
   const difference = costing?.differenceValue ?? null;
   const budgetMatches = difference !== null && /^-?0\.00$/.test(difference);
@@ -278,6 +294,7 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                         <th className="p-3 text-right">Diterima</th>
                         <th className="p-3 text-right">Dari gudang</th>
                         <th className="p-3 text-right">Terpakai / terpasang</th>
+                        {canRemove && <th className="p-3 text-right">Aksi</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -315,6 +332,32 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                           <td className="p-3 text-right tabular-nums">
                             {quantity(item.installedQty)}
                           </td>
+                          {canRemove && (
+                            <td className="p-3 text-right">
+                              <Button
+                                type="button"
+                                variant="destructive"
+                                size="sm"
+                                aria-label={`Hapus ${item.description} dari BoQ`}
+                                onClick={() =>
+                                  setRemovalTarget({
+                                    source: 'boq',
+                                    boqId: revision.id,
+                                    itemId: item.id,
+                                    expectedLatestVersion: latestVersion,
+                                    projectCode: selectedProject?.code ?? '',
+                                    projectName: selectedProject?.name ?? '',
+                                    description: item.description,
+                                    itemCode: item.itemCode,
+                                    revisionVersion: revision.version,
+                                    revisionStatus: revision.status,
+                                  })
+                                }
+                              >
+                                Hapus
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -326,7 +369,7 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                         <td className="whitespace-nowrap p-3 text-right font-mono text-xs">
                           {exactPoMoney(revision.totalValue)}
                         </td>
-                        <td colSpan={3} />
+                        <td colSpan={canRemove ? 4 : 3} />
                       </tr>
                     </tfoot>
                   </table>
@@ -413,6 +456,13 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
           </form>
         </AlertDialogContent>
       </AlertDialog>
+      {removalTarget && (
+        <BoqRemovalDialog
+          key={`${removalTarget.source}-${removalTarget.source === 'boq' ? removalTarget.itemId : removalTarget.materialId}`}
+          target={removalTarget}
+          onClose={() => setRemovalTarget(null)}
+        />
+      )}
     </section>
   );
 }

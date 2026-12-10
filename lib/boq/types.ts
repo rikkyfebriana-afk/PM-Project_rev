@@ -171,3 +171,32 @@ export type BoqProjectCosting = {
     items: BoqCostItem[];
   } | null;
 };
+
+/** Removal always creates a separate correction Draft; the source stays intact. */
+export type BoqRemovalPayload = {
+  reason: string;
+  confirm: 'yes';
+  requestId: string;
+} & (
+  | {
+      boqId: string;
+      itemId: string;
+      expectedLatestVersion: number;
+    }
+  | {
+      materialId: string;
+      expectedMaterialUpdatedAt: string;
+    }
+);
+
+export type BoqRemovalActionState =
+  | {
+      status: 'success' | 'duplicate';
+      message: string;
+      boq: BoqImportResult;
+      reviewUrl: string;
+    }
+  | {
+      status: 'conflict' | 'error';
+      message: string;
+    };
