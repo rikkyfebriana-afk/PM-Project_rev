@@ -21,6 +21,8 @@ import type {
 const WIDTH = 960;
 const HEIGHT = 540;
 const MARGIN = 42;
+const TABLE_TOP = 207;
+const TABLE_BOTTOM = 454;
 const COLORS = {
   navy: '153747',
   teal: '008C83',
@@ -69,17 +71,37 @@ const seriesColor = (color: string | undefined, index: number) =>
 // continuation page instead of shrinking an entire board pack to unreadable text.
 type Page = BoardSlide & { continuation?: number; speakerNotes?: string[] };
 type Measure = (text: string, size: number) => number;
-const tableWidths = (columns: string[]) => {
-  const weights = columns.map((c) =>
-    /nama|deskripsi|project|pekerjaan|tindak|risiko|catatan|keterangan/i.test(c)
-      ? 2.4
-      : /nilai|budget|actual|forecast|hpp|piutang|tagihan/i.test(c)
-        ? 1.6
-        : 1,
-  );
+const tableWidths = (table: NonNullable<BoardSlide['table']>) => {
+  const weights =
+    table.columnWeights?.length === table.columns.length &&
+    table.columnWeights.every((weight) => Number.isFinite(weight) && weight > 0)
+      ? table.columnWeights
+      : table.columns.map((c) =>
+          /nama|deskripsi|project|pekerjaan|tindak|risiko|catatan|keterangan/i.test(
+            c,
+          )
+            ? 2.4
+            : /nilai|budget|actual|forecast|hpp|piutang|tagihan|bayar|sisa|ppn/i.test(
+                  c,
+                )
+              ? 1.6
+              : 1,
+        );
   const sum = weights.reduce((a, b) => a + b, 0);
   return weights.map((n) => ((WIDTH - MARGIN * 2) * n) / sum);
 };
+const tableHeaderHeight = (
+  table: NonNullable<BoardSlide['table']>,
+  widths: number[],
+  measure?: Measure,
+) =>
+  Math.max(
+    31,
+    ...table.columns.map(
+      (label, index) =>
+        lines(label, widths[index] - 16, 10, measure).length * 12.5 + 14,
+    ),
+  );
 function lines(
   text: string,
   width: number,
@@ -114,12 +136,21 @@ function lines(
   }
   return result.length ? result : [''];
 }
-function pages(data: BoardReportData, measure?: Measure): Page[] {
+function pages(
+  data: BoardReportData,
+  measure?: Measure,
+  headerMeasure: Measure | undefined = measure,
+): Page[] {
   const result: Page[] = [];
   const methodology: string[][] = [];
   const seenNotes = new Set<string>();
   for (const source of data.slides) {
-    const widths = source.table ? tableWidths(source.table.columns) : [];
+    const widths = source.table ? tableWidths(source.table) : [];
+    const bodyHeight = source.table
+      ? TABLE_BOTTOM -
+        TABLE_TOP -
+        tableHeaderHeight(source.table, widths, headerMeasure)
+      : 0;
     const chunks: string[][][] = [];
     if (source.table) {
       let batch: string[][] = [],
@@ -131,9 +162,18 @@ function pages(data: BoardReportData, measure?: Measure): Page[] {
         const count = Math.max(...cellLines.map((v) => v.length), 1);
         // Split exceptionally long descriptions while keeping every character.
         for (let at = 0; at < count; at += 5) {
-          const piece = cellLines.map((v) => v.slice(at, at + 5).join('\n'));
-          const height = Math.max(1, Math.min(5, count - at)) * 15 + 14;
-          if (batch.length && (used + height > 228 || batch.length >= 6)) {
+          const pieceLines = cellLines.map((v) => v.slice(at, at + 5));
+          // A long description can span several pages. Keep its short document
+          // reference on every fragment so the continuation remains traceable.
+          // Long identity values still flow through their original slices.
+          if (at > 0 && cellLines[0]?.length <= 5) pieceLines[0] = cellLines[0];
+          const piece = pieceLines.map((v) => v.join('\n'));
+          const height =
+            Math.max(1, ...pieceLines.map((v) => v.length)) * 15 + 14;
+          if (
+            batch.length &&
+            (used + height > bodyHeight || batch.length >= 6)
+          ) {
             chunks.push(batch);
             batch = [];
             used = 0;
@@ -222,7 +262,7 @@ function pages(data: BoardReportData, measure?: Measure): Page[] {
         },
       ],
     };
-    result.push(...pages(notesData, measure));
+    result.push(...pages(notesData, measure, headerMeasure));
   }
   return result;
 }
@@ -259,6 +299,8 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
       .join('');
   const measure: Measure = (value, size) =>
     font.widthOfTextAtSize(safe(value), size);
+  const headerMeasure: Measure = (value, size) =>
+    bold.widthOfTextAtSize(safe(value), size);
   const text = (
     page: PDFPage,
     value: string,
@@ -283,7 +325,7 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
     );
     return wrapped.length * size * 1.25;
   };
-  const boardPages = pages(data, measure);
+  const boardPages = pages(data, measure, headerMeasure);
   boardPages.forEach((slide, index) => {
     const page = pdf.addPage([WIDTH, HEIGHT]);
     const cover = slide.variant === 'cover';
@@ -368,15 +410,20 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
       text(page, slide.takeaway, MARGIN, 151, 875, 14, COLORS.muted);
       if (slide.chart) drawPdfChart(page, slide, text);
       if (slide.table) {
-        const widths = tableWidths(slide.table.columns);
+        const widths = tableWidths(slide.table);
+        const headerHeight = tableHeaderHeight(
+          slide.table,
+          widths,
+          headerMeasure,
+        );
         let x = MARGIN,
-          top = 207;
+          top = TABLE_TOP;
         slide.table.columns.forEach((label, i) => {
           page.drawRectangle({
             x,
-            y: HEIGHT - top - 31,
+            y: HEIGHT - top - headerHeight,
             width: widths[i],
-            height: 31,
+            height: headerHeight,
             color: hex(COLORS.navy),
           });
           text(
@@ -391,7 +438,7 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
           );
           x += widths[i];
         });
-        top += 31;
+        top += headerHeight;
         for (const row of slide.table.rows) {
           const rowHeight =
             Math.max(
@@ -747,7 +794,8 @@ export async function renderBoardPowerPoint(
         });
       }
       if (page.table) {
-        const widths = tableWidths(page.table.columns);
+        const widths = tableWidths(page.table);
+        const headerHeight = tableHeaderHeight(page.table, widths);
         slide.addTable(
           [
             page.table.columns.map((label) => ({
@@ -768,7 +816,7 @@ export async function renderBoardPowerPoint(
           ],
           {
             x: MARGIN * factor,
-            y: 207 * factor,
+            y: TABLE_TOP * factor,
             w: (WIDTH - MARGIN * 2) * factor,
             colW: widths.map((w) => w * factor),
             fontFace: 'Aptos',
@@ -781,7 +829,7 @@ export async function renderBoardPowerPoint(
             valign: 'top',
             breakLine: false,
             rowH: [
-              31,
+              headerHeight,
               ...page.table.rows.map(
                 (row) =>
                   Math.max(
@@ -1087,16 +1135,31 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
     sheet.eachRow((row, i) => {
       if (i > header) {
         row.alignment = { wrapText: true, vertical: 'top' };
-        row.height = Math.max(
-          30,
-          Math.min(
-            100,
-            ...row.values
-              .toString()
-              .split('\n')
-              .map((v) => Math.ceil(v.length / 80) * 15 + 6),
-          ),
-        );
+        let height = 30;
+        row.eachCell((cell, columnIndex) => {
+          const width = Math.max(
+            8,
+            (sheet.getColumn(columnIndex).width ?? 28) - 2,
+          );
+          const value =
+            cell.value instanceof Date
+              ? cell.value.toISOString().slice(0, 10)
+              : typeof cell.value === 'number' &&
+                  cell.numFmt?.startsWith('"Rp"')
+                ? `Rp ${cell.value.toLocaleString('id-ID', { minimumFractionDigits: 2 })}`
+                : cell.text;
+          const lineCount = value
+            .split('\n')
+            .reduce(
+              (count, line) =>
+                count + Math.max(1, Math.ceil(line.length / width)),
+              0,
+            );
+          height = Math.max(height, lineCount * 15 + 8);
+        });
+        // Excel's native row-height ceiling is 409.5 pt. Preserve the complete
+        // literal cell even when an exceptionally long note exceeds it.
+        row.height = Math.min(409.5, height);
       }
     });
   }

@@ -277,6 +277,8 @@ function ReportSlide({
   presenting?: boolean;
 }) {
   const dark = slide.variant === 'cover';
+  const tableWeight =
+    slide.table?.columnWeights?.reduce((sum, weight) => sum + weight, 0) ?? 0;
   return (
     <article
       aria-label={`Slide ${index + 1}: ${slide.title}`}
@@ -356,8 +358,22 @@ function ReportSlide({
           tabIndex={0}
           className="min-w-0 overflow-x-auto rounded focus-visible:outline-2 focus-visible:outline-teal-700"
         >
-          <table className="w-full min-w-[580px] border-collapse text-left text-[clamp(0.75rem,1.25cqw,1rem)] leading-relaxed">
+          <table
+            className={`w-full min-w-[580px] border-collapse text-left text-[clamp(0.75rem,1.25cqw,1rem)] leading-relaxed ${slide.table.columnWeights ? 'table-fixed' : ''}`}
+          >
             <caption className="sr-only">{slide.title}</caption>
+            {slide.table.columnWeights && (
+              <colgroup>
+                {slide.table.columnWeights.map((weight, columnIndex) => (
+                  <col
+                    key={columnIndex}
+                    style={{
+                      width: `${(weight / tableWeight) * 100}%`,
+                    }}
+                  />
+                ))}
+              </colgroup>
+            )}
             <thead>
               <tr className="border-b-2 border-teal-700">
                 {slide.table.columns.map((column, columnIndex) => (
@@ -381,7 +397,7 @@ function ReportSlide({
                     {row.map((cell, columnIndex) => (
                       <td
                         key={columnIndex}
-                        className="max-w-[420px] px-3 py-3 align-top [overflow-wrap:anywhere] first:pl-0 first:font-medium last:pr-0"
+                        className="max-w-[420px] whitespace-pre-line px-3 py-3 align-top [overflow-wrap:anywhere] first:pl-0 first:font-medium last:pr-0"
                       >
                         {cell}
                       </td>
@@ -444,9 +460,20 @@ export function BoardReportsWorkspace({ data }: { data: BoardReportData }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
+  const preview = useRef<HTMLDivElement>(null);
   const activeIndex = Math.min(index, Math.max(0, data.slides.length - 1));
   const slide = data.slides[activeIndex];
   const selectedProjectId = data.projectId;
+  const detailSections = [
+    { label: 'Daftar PO Customer', prefix: 'customer-po-register-' },
+    { label: 'Daftar SPH', prefix: 'quotation-register-' },
+    { label: 'Daftar Invoice', prefix: 'invoice-register-' },
+  ].map((section) => ({
+    ...section,
+    slideIndex: data.slides.findIndex((item) =>
+      item.id.startsWith(section.prefix),
+    ),
+  }));
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -700,6 +727,35 @@ export function BoardReportsWorkspace({ data }: { data: BoardReportData }) {
         </details>
       )}
 
+      <nav
+        aria-label="Langsung ke daftar dokumen"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-4"
+      >
+        <p className="mr-2 text-xs font-semibold text-slate-600">
+          Rincian dokumen
+        </p>
+        {detailSections
+          .filter((section) => section.slideIndex >= 0)
+          .map((section) => (
+            <button
+              key={section.prefix}
+              type="button"
+              className={controlClass}
+              onClick={() => {
+                setIndex(section.slideIndex);
+                preview.current?.focus({ preventScroll: true });
+                preview.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'start',
+                });
+              }}
+            >
+              <FileText className="size-4" aria-hidden="true" />
+              {section.label}
+            </button>
+          ))}
+      </nav>
+
       {slide ? (
         <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[245px_minmax(0,1fr)]">
           <nav
@@ -747,7 +803,11 @@ export function BoardReportsWorkspace({ data }: { data: BoardReportData }) {
               ))}
             </ol>
           </nav>
-          <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+          <div
+            ref={preview}
+            tabIndex={-1}
+            className="min-w-0 scroll-mt-24 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-teal-700"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-3">
               <p
                 role="status"

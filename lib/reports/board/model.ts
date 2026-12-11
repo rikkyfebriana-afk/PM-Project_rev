@@ -5,7 +5,11 @@ import {
   invoiceStatusLabels,
   summarizeInvoiceAmounts,
 } from '../../invoices/summary.ts';
-import { quotationLabels, quotationSummary } from '../../quotations/model.ts';
+import {
+  countedPo,
+  quotationLabels,
+  quotationSummary,
+} from '../../quotations/model.ts';
 import type {
   BoardColumn,
   BoardMetric,
@@ -349,6 +353,62 @@ export function buildBoardReport(
     notes: [snapshotNote],
   });
   const slides: BoardSlide[] = [];
+  // Each register is complete and carries the same stable reference on its
+  // companion value pages. Dense business identities remain readable without
+  // reducing a full portfolio to a small, truncated ranking.
+  const register = ({
+    id,
+    section,
+    title,
+    description,
+    empty,
+    columns,
+    columnWeights,
+    rows,
+    notes = [],
+  }: {
+    id: string;
+    section: string;
+    title: string;
+    description: string;
+    empty: string;
+    columns: string[];
+    columnWeights: number[];
+    rows: string[][];
+    notes?: string[];
+  }) => {
+    assertBoardDatasetLimit(title, rows);
+    const pageCount = Math.max(1, Math.ceil(rows.length / 4));
+    for (let page = 0; page < pageCount; page++) {
+      const first = page * 4;
+      const detail = slide(
+        `${id}-${page + 1}`,
+        section,
+        `${title} • ${page + 1}/${pageCount}`,
+        rows.length
+          ? `${description} Baris ${first + 1}–${Math.min(first + 4, rows.length)} dari ${rows.length}.`
+          : empty,
+        'table',
+      );
+      detail.table = {
+        columns,
+        columnWeights,
+        rows: rows.slice(first, first + 4),
+      };
+      detail.notes.push(...notes);
+      slides.push(detail);
+    }
+  };
+  const displayDate = (value: string | null) => value || '—';
+  const poStatus = (p: {
+    customerPoNumber: string | null;
+    customerPoStatus: string;
+    poValue: string;
+  }) =>
+    financePoGroups.find((group) => group.key === financePoGroup(p))?.label ||
+    'Belum tercatat';
+  const poIdentity = (p: { customerPoNumber: string | null; code: string }) =>
+    `${p.customerPoNumber?.trim() || 'Belum ada nomor PO'}\n${p.code}`;
 
   const cover = slide(
     'cover',
@@ -516,6 +576,61 @@ export function buildBoardReport(
     'Satu project terhubung ke satu PO. Nilai PO sebelum PPN; Draft, Cancelled, dan tanpa nomor PO dipisahkan dari total terkonfirmasi.',
   );
   slides.push(po);
+  register({
+    id: 'customer-po-register',
+    section: 'Customer PO • daftar rinci',
+    title: 'Daftar PO Customer',
+    description:
+      'Daftar seluruh project dalam cakupan, termasuk PO yang belum dilengkapi.',
+    empty: 'Belum ada project atau PO Customer dalam cakupan laporan ini.',
+    columns: [
+      'PO / project',
+      'Nama project / customer',
+      'Status PO',
+      'Masuk / selesai',
+      'Target delivery',
+    ],
+    columnWeights: [1.5, 3.5, 1.3, 1.9, 1.4],
+    rows: projects.map((p) => [
+      poIdentity(p),
+      `${p.name}\n${p.clientName || 'Customer belum diisi'}`,
+      `${poStatus(p)}\nProject: ${statusLabel(p.status)}`,
+      `Masuk: ${displayDate(p.customerPoDate)}\nSelesai: ${displayDate(p.customerPoCompletedDate)}`,
+      displayDate(p.customerPoDelivery),
+    ]),
+    notes: [
+      'PO terkonfirmasi hanya yang memiliki nomor dan berstatus Open, In Progress, atau Closed. Tanpa nomor, Draft, dan Cancelled tetap ditampilkan untuk kelengkapan register.',
+    ],
+  });
+  register({
+    id: 'customer-po-values',
+    section: 'Customer PO • nilai rinci',
+    title: 'Nilai PO Customer',
+    description:
+      'Nilai nominal setiap project/PO menggunakan PPN yang tersimpan.',
+    empty:
+      'Belum ada nilai project atau PO Customer dalam cakupan laporan ini.',
+    columns: [
+      'PO / project',
+      'Nama project',
+      'Nilai sebelum PPN',
+      'PPN',
+      'Total termasuk PPN',
+    ],
+    columnWeights: [1.5, 2.7, 1.9, 1.8, 2.0],
+    rows: projects.map((p) => [
+      poIdentity(p),
+      `${p.name}\n${confirmed.includes(p) ? 'PO terkonfirmasi' : 'Belum terkonfirmasi'}`,
+      boardRupiah(boardMoneyCents(p.poValue)),
+      boardRupiah(boardMoneyCents(p.customerPoTax)),
+      boardRupiah(
+        boardMoneyCents(p.poValue) + boardMoneyCents(p.customerPoTax),
+      ),
+    ]),
+    notes: [
+      'Total termasuk PPN = nilai sebelum PPN + nominal PPN tersimpan; laporan tidak mengasumsikan tarif pajak. Nilai project yang belum terkonfirmasi bukan tambahan pada total PO terkonfirmasi.',
+    ],
+  });
 
   const poCount = slide(
     'monthly-po-count',
@@ -715,6 +830,62 @@ export function buildBoardReport(
       : 'Mencakup invoice historis pada project diarsipkan; pengarsipan atau pembukaan kembali project tidak menghapus piutang.',
   );
   slides.push(invoicing);
+  const invoiceNotes = [
+    'Daftar mencakup invoice tersimpan, termasuk Draft dan Dibatalkan. Keduanya tidak dihitung dalam total ditagihkan/outstanding. Pembayaran yang dibatalkan tidak dihitung.',
+    filter.projectId
+      ? 'Hanya invoice yang terhubung ke project terpilih.'
+      : 'Invoice historis dari project diarsipkan tetap ditampilkan dan ditandai; saldo tertagih tidak hilang karena pengarsipan project.',
+  ];
+  const invoiceIdentity = (i: (typeof invoiceDetails)[number]) =>
+    `${i.number}\nPO: ${i.customerPoNumber || 'Belum diisi'}\n${i.projectCode}`;
+  register({
+    id: 'invoice-register',
+    section: 'Invoice • daftar rinci',
+    title: 'Daftar Invoice',
+    description:
+      'Nomor tagihan, identitas project/customer, jadwal, dan status pembayaran.',
+    empty: 'Belum ada invoice tercatat dalam cakupan laporan ini.',
+    columns: [
+      'Invoice / PO',
+      'Nama project / customer',
+      'Terbit / kirim',
+      'Jatuh tempo',
+      'Status',
+    ],
+    columnWeights: [1.6, 3.5, 1.8, 1.4, 1.5],
+    rows: invoiceDetails.map((i) => [
+      invoiceIdentity(i),
+      `${i.projectName}${i.projectDeletedAt ? '\nProject diarsipkan' : ''}\n${i.clientName || projectMap.get(i.projectId)?.clientName || 'Customer belum diisi'}`,
+      `Terbit: ${i.issueDate}\nKirim: ${displayDate(i.sentDate)}`,
+      i.dueDate,
+      invoiceStatusLabels[i.status],
+    ]),
+    notes: invoiceNotes,
+  });
+  register({
+    id: 'invoice-values',
+    section: 'Invoice • pembayaran rinci',
+    title: 'Nilai dan pembayaran Invoice',
+    description:
+      'Nilai setiap invoice, pembayaran sah yang tercatat, dan sisa tagihannya.',
+    empty: 'Belum ada nilai invoice dalam cakupan laporan ini.',
+    columns: [
+      'Invoice / PO',
+      'Nama project / tagihan',
+      'Nilai invoice',
+      'Pembayaran',
+      'Sisa tagihan',
+    ],
+    columnWeights: [1.7, 3.6, 1.8, 1.8, 1.8],
+    rows: invoiceDetails.map((i) => [
+      invoiceIdentity(i),
+      `${i.projectName}\n${i.description || 'Tanpa deskripsi tagihan'}\n${invoiceStatusLabels[i.status]}`,
+      boardRupiah(i.amount),
+      boardRupiah(i.paid),
+      boardRupiah(i.balance),
+    ]),
+    notes: invoiceNotes,
+  });
 
   const execution = slide(
     'project-execution',
@@ -909,6 +1080,92 @@ export function buildBoardReport(
     'Nilai pipeline menampilkan nilai nominal SPH, bukan probabilitas pendapatan dan bukan sisa nilai yang belum dikonversi.',
   );
   slides.push(quotation);
+  const quotationEmpty = filter.projectId
+    ? 'Daftar SPH perusahaan berada di luar cakupan satu project. Pilih Semua project untuk melihat daftar SPH dan relasinya ke PO.'
+    : 'Belum ada SPH tercatat dalam cakupan laporan ini.';
+  const quotationNotes = [
+    'Nilai SPH dan nilai PO adalah dua tahap komersial yang berbeda dan tidak dijumlahkan sebagai pendapatan. Konversi hanya menghitung PO bernomor, berstatus Open/In Progress/Closed, pada project yang belum diarsipkan.',
+    'Seluruh SPH tampil menurut data tersimpan saat ini; filter tahun tidak membatasi register snapshot ini.',
+  ];
+  register({
+    id: 'quotation-register',
+    section: 'SPH • daftar rinci',
+    title: 'Daftar SPH',
+    description:
+      'Identitas penawaran, customer, pengiriman, dan penanggung jawab.',
+    empty: quotationEmpty,
+    columns: [
+      'Nomor SPH',
+      'Penawaran / customer',
+      'Status SPH',
+      'Terbit / kirim',
+      'PIC',
+    ],
+    columnWeights: [1.5, 3.5, 1.9, 1.9, 1.3],
+    rows: quoteRows.map((q) => [
+      q.number,
+      `${q.title}\n${q.clientName}`,
+      `${quotationLabels[q.summary.status] || q.summary.status}${q.summary.status !== q.status ? `\nTersimpan: ${quotationLabels[q.status] || q.status}` : ''}`,
+      `Terbit: ${q.issuedDate}\nKirim: ${displayDate(q.sentDate)}`,
+      q.pic || 'PIC belum diisi',
+    ]),
+    notes: quotationNotes,
+  });
+  register({
+    id: 'quotation-values',
+    section: 'SPH • konversi dan follow-up',
+    title: 'Nilai dan follow-up SPH',
+    description:
+      'Nilai penawaran, hasil konversi ke PO, serta tanggal tindak lanjut.',
+    empty: quotationEmpty,
+    columns: [
+      'Nomor SPH',
+      'Penawaran',
+      'Nilai SPH',
+      'PO terkonfirmasi',
+      'Follow-up / berlaku',
+    ],
+    columnWeights: [1.5, 3.3, 1.8, 1.9, 2],
+    rows: quoteRows.map((q) => [
+      q.number,
+      q.title,
+      boardRupiah(boardMoneyCents(q.value)),
+      `${q.summary.count} PO\n${boardRupiah(q.summary.total)}`,
+      `Follow-up: ${displayDate(q.followUpDate)}\nBerlaku: ${displayDate(q.validUntil)}${q.followUpDate && q.followUpDate < today && ['SENT', 'NEGOTIATION', 'PARTIAL'].includes(q.summary.status) ? '\nFollow-up lewat waktu' : ''}`,
+    ]),
+    notes: quotationNotes,
+  });
+  register({
+    id: 'quotation-po-links',
+    section: 'SPH • relasi PO rinci',
+    title: 'Relasi SPH ke PO',
+    description:
+      'Satu baris untuk setiap relasi SPH ke project/PO; satu SPH dapat memiliki beberapa PO.',
+    empty: filter.projectId
+      ? quotationEmpty
+      : 'Belum ada relasi SPH ke project/PO yang tercatat.',
+    columns: [
+      'Nomor SPH',
+      'PO / project',
+      'Nama project',
+      'Status / konversi',
+      'Nilai PO',
+    ],
+    columnWeights: [1.5, 1.8, 3.3, 2, 1.8],
+    rows: quotations.flatMap((q) =>
+      q.projects.map((p) => [
+        q.number,
+        poIdentity(p),
+        `${p.name || projectMap.get(p.id)?.name || 'Nama project belum tersedia'}${p.deletedAt ? '\nProject diarsipkan' : ''}`,
+        `${poStatus(p)}\n${countedPo(p) ? 'Dihitung dalam konversi' : 'Tidak dihitung dalam konversi'}`,
+        boardRupiah(boardMoneyCents(p.poValue)),
+      ]),
+    ),
+    notes: [
+      ...quotationNotes,
+      'Relasi Draft, Cancelled, tanpa nomor, atau project diarsipkan tetap diperlihatkan agar dapat ditelusuri, tetapi tidak masuk jumlah/nilai PO terkonfirmasi pada SPH.',
+    ],
+  });
 
   const team = slide(
     'team-delivery',
@@ -1255,10 +1512,11 @@ export function buildBoardReport(
       'Nilai sebelum PPN',
       'PPN',
       'Terkonfirmasi',
+      'Total termasuk PPN',
     ].map((label, i) =>
       column(
         label,
-        [8, 9].includes(i)
+        [8, 9, 11].includes(i)
           ? 'money'
           : [5, 6, 7].includes(i)
             ? 'date'
@@ -1277,6 +1535,9 @@ export function buildBoardReport(
       p.poValue,
       p.customerPoTax,
       confirmed.includes(p) ? 'Ya' : 'Tidak',
+      boardDecimal(
+        boardMoneyCents(p.poValue) + boardMoneyCents(p.customerPoTax),
+      ),
     ]),
   });
   sheets.push({
@@ -1468,10 +1729,15 @@ export function buildBoardReport(
       'Nilai',
       'Dibayar non-void',
       'Saldo',
+      'Customer',
     ].map((label, i) =>
       column(
         label,
-        i >= 10 ? 'money' : [6, 7, 8].includes(i) ? 'date' : undefined,
+        [10, 11, 12].includes(i)
+          ? 'money'
+          : [6, 7, 8].includes(i)
+            ? 'date'
+            : undefined,
       ),
     ),
     rows: invoiceDetails.map((i) => [
@@ -1488,6 +1754,7 @@ export function buildBoardReport(
       boardDecimal(i.amount),
       boardDecimal(i.paid),
       boardDecimal(i.balance),
+      i.clientName || projectMap.get(i.projectId)?.clientName || null,
     ]),
   });
   sheets.push({
@@ -1543,12 +1810,13 @@ export function buildBoardReport(
       'Jumlah PO',
       'Nilai PO',
       'Selisih SPH-PO',
+      'Berlaku sampai',
     ].map((label, i) =>
       column(
         label,
         [9, 11, 12].includes(i)
           ? 'money'
-          : [6, 7, 8].includes(i)
+          : [6, 7, 8, 13].includes(i)
             ? 'date'
             : i === 10
               ? 'number'
@@ -1569,6 +1837,7 @@ export function buildBoardReport(
       q.summary.count,
       boardDecimal(q.summary.total),
       boardDecimal(q.summary.difference),
+      q.validUntil,
     ]),
   });
   sheets.push({
@@ -1580,6 +1849,8 @@ export function buildBoardReport(
       'Status PO',
       'Project diarsipkan',
       'Nilai PO',
+      'Nama project',
+      'Dihitung dalam konversi',
     ].map((label, i) => column(label, i === 5 ? 'money' : undefined)),
     rows: quotations.flatMap((q) =>
       q.projects.map((p) => [
@@ -1589,6 +1860,8 @@ export function buildBoardReport(
         p.customerPoStatus,
         p.deletedAt ? 'Ya' : 'Tidak',
         p.poValue,
+        p.name || projectMap.get(p.id)?.name || null,
+        countedPo(p) ? 'Ya' : 'Tidak',
       ]),
     ),
   });

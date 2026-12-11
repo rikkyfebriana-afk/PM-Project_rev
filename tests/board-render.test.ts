@@ -361,3 +361,146 @@ test('board workbook preserves exact money, literal descriptions, all datasets a
     '漢字 = 3 + 2',
   );
 });
+
+test('board workbook renders unformatted numeric counts and progress alongside formatted money', async () => {
+  const bytes = await renderBoardExcel({
+    ...boardRenderFixture,
+    sheets: [
+      {
+        title: 'Jumlah dan progress',
+        columns: [
+          { label: 'PO masuk', kind: 'number', width: 18 },
+          { label: 'PO selesai', kind: 'number', width: 18 },
+          { label: 'Progress %', kind: 'number', width: 18 },
+          { label: 'Nilai', kind: 'money', width: 24 },
+        ],
+        rows: [[0, 1, 35.5, '1200.25']],
+      },
+    ],
+  });
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(bytes as never);
+  const sheet = book.getWorksheet('Jumlah dan progress')!;
+  assert.equal(sheet.getCell('A5').value, 0);
+  assert.equal(sheet.getCell('B5').value, 1);
+  assert.equal(sheet.getCell('C5').value, 35.5);
+  assert.equal(sheet.getCell('D5').value, 1200.25);
+  assert.equal(sheet.getCell('D5').numFmt, '"Rp" #,##0.00');
+  assert.ok((sheet.getRow(5).height ?? 0) >= 30);
+});
+
+test('detailed commercial tables keep every document, full long names and large Rupiah values in native PDF and PowerPoint continuations', async () => {
+  const report: BoardReportData = {
+    ...boardRenderFixture,
+    slides: (['PO', 'SPH', 'INV'] as const).map((category) => ({
+      id: `${category}-details`,
+      section: `${category} rinci`,
+      kicker: 'Daftar lengkap',
+      title: `Rincian ${category} per dokumen`,
+      takeaway:
+        'Seluruh nama project dan nominal disimpan utuh pada halaman lanjutan.',
+      variant: 'table',
+      metrics: [],
+      table: {
+        columns: [
+          'Dokumen / Nomor PO',
+          'Nama project / Customer',
+          'Tanggal terbit / Jatuh tempo',
+          'Nilai sebelum PPN',
+          'Total termasuk PPN',
+        ],
+        columnWeights: [1.8, 3.6, 2, 2.5, 2.5],
+        rows: Array.from({ length: 13 }, (_, i) => [
+          `${category}${String(i + 1).padStart(2, '0')}\nPO${String(i + 1).padStart(2, '0')}`,
+          `Project ${category} ${i + 1} pemasangan panel ${'pada pelanggan dengan lokasi rinci '.repeat(10)}TUNTAS${category}${i + 1}\nPT Customer Detail`,
+          '2026-11-01\n2026-12-20',
+          'Rp 9.999.999.999.999.999,99',
+          'Rp 10.000.000.000.000.000',
+        ]),
+      },
+      notes: [
+        'Kondisi terkini per dokumen; nilai SPH tidak dijumlahkan sebagai revenue PO.',
+      ],
+    })),
+  };
+  const pdf = await PDFDocument.load(await renderBoardPdf(report));
+  assert.ok(pdf.getPageCount() > report.slides.length);
+  const pdfPages = pdf.getPages().map((page) => {
+    const contents = page.node.Contents();
+    const streams =
+      contents instanceof PDFArray
+        ? contents.asArray()
+        : contents
+          ? [contents]
+          : [];
+    return streams
+      .flatMap((ref) => {
+        const raw = pdf.context.lookup(ref);
+        assert.ok(raw instanceof PDFRawStream);
+        const decoded = Buffer.from(
+          decodePDFRawStream(raw).decode(),
+        ).toString();
+        return [...decoded.matchAll(/<([A-Fa-f0-9]+)>\s*Tj/g)].map((match) =>
+          Buffer.from(match[1], 'hex').toString('latin1'),
+        );
+      })
+      .join('\n');
+  });
+  const pdfText = pdfPages.join('\n');
+  const pptx = unzip(await renderBoardPowerPoint(report));
+  const pptxXml = Array.from(pptx)
+    .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+    .map(([, xml]) => xml.toString())
+    .join('\n');
+  const pptxText = [...pptxXml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)]
+    .map((match) => match[1])
+    .join('\n');
+  assert.match(pptxXml, /<a:tbl>/, 'Detail is an editable native table');
+  for (const category of ['PO', 'SPH', 'INV']) {
+    for (let i = 1; i <= 13; i++) {
+      const doc = `${category}${String(i).padStart(2, '0')}`;
+      assert.ok(pdfText.includes(doc), `PDF retains ${doc}`);
+      assert.ok(pptxText.includes(doc), `PowerPoint retains ${doc}`);
+      assert.ok(
+        pdfText.replace(/\s/g, '').includes(`TUNTAS${category}${i}`),
+        `PDF keeps final text of long name ${doc}`,
+      );
+      assert.ok(
+        pptxText.replace(/\s/g, '').includes(`TUNTAS${category}${i}`),
+        `PowerPoint keeps final text of long name ${doc}`,
+      );
+    }
+  }
+  for (const text of [pdfText, pptxText]) {
+    assert.ok(text.replace(/\s/g, '').includes('Rp9.999.999.999.999.999,99'));
+    assert.ok(text.replace(/\s/g, '').includes('Rp10.000.000.000.000.000'));
+  }
+  for (const category of ['PO', 'SPH', 'INV']) {
+    const identity = `${category}13`;
+    const tail = `TUNTAS${category}13`;
+    const tailPages = pdfPages.filter((text) =>
+      text.replace(/\s/g, '').includes(tail),
+    );
+    assert.ok(tailPages.length > 0);
+    assert.ok(
+      tailPages.every((text) => text.split('\n').includes(identity)),
+      `PDF continuation ending ${tail} repeats its document identity`,
+    );
+    assert.ok(
+      pdfText.split('\n').filter((text) => text === identity).length > 1,
+      `PDF long row ${identity} remains traceable on multiple fragments`,
+    );
+    const tailRows = [
+      ...pptxXml.matchAll(/<a:tr\b[^>]*>([\s\S]*?)<\/a:tr>/g),
+    ].filter((row) => row[1].includes(tail));
+    assert.ok(tailRows.length > 0);
+    assert.ok(
+      tailRows.every((row) =>
+        [...row[1].matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].some(
+          (cell) => cell[1] === identity,
+        ),
+      ),
+      `PowerPoint continuation ending ${tail} repeats its document identity`,
+    );
+  }
+});

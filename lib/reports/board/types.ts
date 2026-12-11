@@ -22,7 +22,12 @@ export type BoardSlide = {
   variant: 'cover' | 'metrics' | 'chart' | 'table' | 'decisions';
   metrics: BoardMetric[];
   chart?: BoardChart;
-  table?: { columns: string[]; rows: string[][] };
+  table?: {
+    columns: string[];
+    rows: string[][];
+    /** Positive relative widths, shared by web, PDF, and PowerPoint tables. */
+    columnWeights?: number[];
+  };
   notes: string[];
 };
 export type BoardColumn = {
@@ -103,6 +108,7 @@ export type BoardInvoice = {
   projectId: string;
   projectCode: string;
   projectName: string;
+  clientName?: string | null;
   projectDeletedAt: string | null;
   customerPoNumber: string | null;
   number: string;
@@ -137,6 +143,7 @@ export type BoardQuotation = {
   projects: {
     id: string;
     code: string;
+    name?: string;
     customerPoNumber: string | null;
     customerPoStatus: string;
     poValue: string;

@@ -417,6 +417,7 @@ export async function getBoardReport(user: CurrentUser, input: BoardFilter) {
                 select: {
                   code: true,
                   name: true,
+                  clientName: true,
                   customerPoNumber: true,
                   deletedAt: true,
                 },
@@ -482,6 +483,7 @@ export async function getBoardReport(user: CurrentUser, input: BoardFilter) {
                     select: {
                       id: true,
                       code: true,
+                      name: true,
                       customerPoNumber: true,
                       customerPoStatus: true,
                       poValue: true,
@@ -582,6 +584,7 @@ export async function getBoardReport(user: CurrentUser, input: BoardFilter) {
           projectId: i.projectId,
           projectCode: i.project.code,
           projectName: i.project.name,
+          clientName: i.project.clientName,
           projectDeletedAt: date(i.project.deletedAt),
           customerPoNumber: i.project.customerPoNumber,
           number: i.number,
