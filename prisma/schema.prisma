@@ -650,6 +650,7 @@ model DailyTarget {
   status String @default("NOT_STARTED")
   notes String @default("")
   completedAt DateTime?
+  deletedAt DateTime?
   version Int @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

@@ -315,9 +315,12 @@ export async function getBoardReport(user: CurrentUser, input: BoardFilter) {
           .then((r) => bounded('Action Center', r)),
         tx.dailyTarget
           .findMany({
-            where: filter.projectId
-              ? { projectId: filter.projectId, project }
-              : { OR: [{ projectId: null }, { project }] },
+            where: {
+              deletedAt: null,
+              ...(filter.projectId
+                ? { projectId: filter.projectId, project }
+                : { OR: [{ projectId: null }, { project }] }),
+            },
             take,
             orderBy: [{ scheduledDate: 'asc' }, { id: 'asc' }],
             select: {
@@ -334,6 +337,7 @@ export async function getBoardReport(user: CurrentUser, input: BoardFilter) {
               status: true,
               notes: true,
               completedAt: true,
+              deletedAt: true,
             },
           })
           .then((r) => bounded('target harian', r)),

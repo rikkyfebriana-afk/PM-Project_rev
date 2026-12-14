@@ -17,6 +17,7 @@ export async function getOverview(user: CurrentUser, today: Date) {
   const scope = accessibleProjectWhere(user);
   const active = { ...scope, status: 'ACTIVE' as const };
   const dailyScope: Prisma.DailyTargetWhereInput = {
+    deletedAt: null,
     OR: [
       { project: { is: scope } },
       ...(hasFullAccess(user.role) ? [{ projectId: null }] : []),

@@ -380,6 +380,7 @@ export async function getProjectHubData(
     permissions.teamTargets
       ? prisma.dailyTarget.findMany({
           where: {
+            deletedAt: null,
             projectId,
             project: { is: scope('TEAM_TARGETS') },
             status: { not: 'CANCELLED' },

@@ -171,7 +171,9 @@ export function buildBoardReport(
     actions = projectRows(source.actions);
   const daily = source.dailyTargets.filter(
     (r) =>
-      projectIds.has(s(r, 'projectId')) || (!filter.projectId && !r.projectId),
+      !r.deletedAt &&
+      (projectIds.has(s(r, 'projectId')) ||
+        (!filter.projectId && !r.projectId)),
   );
   const costs = projectRows(source.costs).filter((r) =>
     s(r, 'spentAt').startsWith(String(filter.year)),

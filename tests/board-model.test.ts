@@ -102,6 +102,67 @@ function quotation(
   };
 }
 
+test('BOD daily target metrics and detail sheets exclude deleted targets while retaining live work', () => {
+  const data = source([project('team')]);
+  const daily = {
+    id: 'visible-team-target',
+    projectId: 'team',
+    title: 'Visible scheduled activity',
+    pic: 'QA PIC',
+    scheduledDate: context.today,
+    originalDate: context.today,
+    targetQty: '1',
+    actualQty: '1',
+    unit: 'aktivitas',
+    status: 'DONE',
+    priority: 'MEDIUM',
+    completedAt: context.today,
+    notes: '',
+  };
+  data.dailyTargets = [
+    daily,
+    {
+      ...daily,
+      id: 'deleted-today',
+      title: 'HIDDEN DELETED TODAY',
+      status: 'IN_PROGRESS',
+      actualQty: '0',
+      deletedAt: context.today,
+    },
+    {
+      ...daily,
+      id: 'deleted-backlog',
+      title: 'HIDDEN DELETED BACKLOG',
+      scheduledDate: '2026-01-01',
+      status: 'BLOCKED',
+      actualQty: '0',
+      deletedAt: context.today,
+    },
+  ];
+  const report = buildBoardReport(data, context);
+  const slide = report.slides.find((item) => item.id === 'team-delivery')!;
+  assert.ok(
+    slide.metrics.some(
+      (metric) => metric.label === 'Target hari ini' && metric.value === '1',
+    ),
+  );
+  assert.ok(
+    slide.metrics.some(
+      (metric) => metric.label === 'Target tertunda' && metric.value === '0',
+    ),
+  );
+  assert.ok(
+    slide.metrics.some(
+      (metric) =>
+        metric.label === 'Capaian target 2026' && metric.value === '100.0%',
+    ),
+  );
+  const sheet = report.sheets.find((item) => item.title === 'Target Harian')!;
+  assert.equal(sheet.rows.length, 1);
+  assert.match(sheet.rows.flat().join(' '), /Visible scheduled activity/);
+  assert.doesNotMatch(sheet.rows.flat().join(' '), /HIDDEN DELETED/);
+});
+
 test('BOD PO totals preserve exact cents, separate PO status from project health and exclude draft/missing/deleted', () => {
   const data = source([
     project('a', {

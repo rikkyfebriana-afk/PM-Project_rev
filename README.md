@@ -115,6 +115,8 @@ Ringkasan mencakup kesehatan proyek, status dan grafik PO Customer bulanan, keua
 
 Settings menyediakan pembuatan akun, aktivasi/nonaktivasi, membership project, pengaturan izin Viewer, perubahan password sendiri, dan 50 audit log terakhir. Admin dan Project Manager dapat mengelola Settings. Nonaktivasi akun dan perubahan password mencabut sesi. Menu mobile menyediakan akses ke seluruh modul.
 
+Target Tim menyediakan tombol **Hapus** untuk Admin/Project Manager pada kartu mingguan dan backlog, termasuk target proyek Closed/Cancelled. Alasan dan konfirmasi wajib; record serta snapshot audit tetap disimpan, sementara papan, ringkasan dashboard, Project Hub, WhatsApp, dan laporan mengecualikannya. Migrasi `20261214050631_daily_target_soft_delete` menambahkan kolom nullable `DailyTarget.deletedAt`; jalankan `pnpm db:deploy` sebelum merilis kode ini. Penambahan kolom tidak mengubah status, realisasi, atau target yang sudah ada.
+
 ## Database dan akses
 
 Schema berada di `prisma/schema.prisma`. Fondasi akses menyediakan tiga role:
@@ -160,7 +162,7 @@ Migrasi `20260914000100_boq_import_metadata` menambahkan metadata sumber/approva
 
 Migrasi `20260920000100_operations_finance` menambahkan metadata operasional, relasi punch list, dan ledger biaya. Sebelum deployment jalankan `pnpm deploy:check`; setelah konfigurasi lengkap, `pnpm deploy:check -- --live` memeriksa koneksi PostgreSQL dan private bucket tanpa menampilkan secret. Gunakan `.env.example` sebagai daftar variable; masukkan nilai production ke Vercel. Jangan gunakan data uji atau kredensial smoke test pada deployment.
 
-GitHub Actions pada `.github/workflows/ci.yml` menjalankan lint, tests, production build, dan HTTP acceptance tests setiap push/pull request. Pengujian migrasi menggunakan PostgreSQL WASM lokal sementara (PGlite), bukan database deployment. Setelah build, `pnpm test:e2e` menguji login, hak akses, milestone, punch list, ledger biaya, serta unduhan PDF/Excel secara otomatis. Untuk pemeriksaan manual, `pnpm test:server` menyediakan aplikasi uji terisolasi di localhost:3001 dengan data sintetis di memori; data hilang ketika proses dihentikan.
+GitHub Actions pada `.github/workflows/ci.yml` menjalankan lint, tests, production build, dan HTTP acceptance tests setiap push/pull request. Pengujian migrasi menggunakan PostgreSQL WASM lokal sementara (PGlite), bukan database deployment. Fixture mengatur `DATABASE_POOL_MAX=1` karena PGlite hanya mempunyai satu backend; pool aplikasi tetap 5 koneksi bila tidak dikonfigurasi. Setelah build, `pnpm test:e2e` menguji login, hak akses, milestone, punch list, ledger biaya, serta unduhan PDF/Excel secara otomatis. Untuk pemeriksaan manual, `pnpm test:server` menyediakan aplikasi uji terisolasi di localhost:3001 dengan data sintetis di memori; data hilang ketika proses dihentikan.
 
 Branch yang disarankan:
 
