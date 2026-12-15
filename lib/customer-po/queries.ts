@@ -6,6 +6,7 @@ import { isLocalDemoMode } from '@/lib/auth/session';
 import { prisma } from '@/lib/prisma';
 import { accessibleProjectWhere } from '@/lib/projects/access';
 import { demoProjects } from '@/lib/projects/demo-data';
+import { summarizeClosedCustomerPo } from '@/lib/finance/po-summary';
 
 function historyDetail(metadata: Prisma.JsonValue) {
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata))
@@ -50,13 +51,13 @@ export async function getCustomerPoData(user: CurrentUser) {
         auditLogs: [],
       }))
     : await prisma.project.findMany({
-        where: accessibleProjectWhere(user,'PO'),
+        where: accessibleProjectWhere(user, 'PO'),
         orderBy: [{ updatedAt: 'desc' }, { code: 'asc' }],
         include: {
           documents: {
             where: {
               category: 'PURCHASE_ORDER',
-              project:{is:accessibleProjectWhere(user,'DOCUMENTS')},
+              project: { is: accessibleProjectWhere(user, 'DOCUMENTS') },
               status: 'READY',
               deletedAt: null,
             },
@@ -108,6 +109,7 @@ export async function getCustomerPoData(user: CurrentUser) {
     demoMode,
     canEdit: hasFullAccess(user.role),
     totals: {
+      ...summarizeClosedCustomerPo(projects),
       registered: projects.filter((p) => p.customerPoNumber).length,
       missing: projects.filter((p) => !p.customerPoNumber).length,
       value: projects

@@ -475,6 +475,14 @@ try {
     'PO must replace value, not accumulate or include PPN',
   );
   const poPage = await (await request('/customer-po')).text();
+  const closedPoMetric = (html: string, label: string) => {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const match = html.match(new RegExp(`>${escaped}</p>\\s*<p[^>]*>([^<]*)</p>`));
+    assert.ok(match, `Customer PO summary is missing ${label}`);
+    return match[1];
+  };
+  assert.equal(closedPoMetric(poPage, 'Nilai PO Closed (tanpa PPN)'), 'Rp 0');
+  assert.equal(closedPoMetric(poPage, 'PPN PO Closed'), 'Rp 0');
   const financePoPage = await (await request('/finance')).text();
   assert.ok(financePoPage.includes('Nilai berdasarkan status PO Customer'));
   assert.ok(
@@ -516,6 +524,9 @@ try {
     ).text.includes('PO Customer tersimpan'),
   );
   const monthlyDashboard = await (await request('/dashboard')).text();
+  const completedPoPage = await (await request('/customer-po')).text();
+  assert.equal(closedPoMetric(completedPoPage, 'Nilai PO Closed (tanpa PPN)'), 'Rp 1.300.000,50');
+  assert.equal(closedPoMetric(completedPoPage, 'PPN PO Closed'), 'Rp 132.000,05');
   assert.ok(
     monthlyDashboard.includes('Rp 1.800.000,50'),
     'Dashboard must show full active PO value without abbreviation',
@@ -541,6 +552,9 @@ try {
       )
     ).text.includes('PO Customer tersimpan'),
   );
+  const reopenedPoPage = await (await request('/customer-po')).text();
+  assert.equal(closedPoMetric(reopenedPoPage, 'Nilai PO Closed (tanpa PPN)'), 'Rp 0');
+  assert.equal(closedPoMetric(reopenedPoPage, 'PPN PO Closed'), 'Rp 0');
   const tamperedBudget = await form(
     '/finance',
     'budgetValue',

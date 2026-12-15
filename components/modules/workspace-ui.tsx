@@ -63,20 +63,24 @@ export function WorkspaceIntro({
 }
 export function Metrics({
   items,
+  columns = 4,
 }: {
   items: { label: string; value: string | number }[];
+  columns?: 3 | 4;
 }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <div
+      className={`grid gap-3 sm:grid-cols-2 ${columns === 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'}`}
+    >
       {items.map((i) => (
         <div
           key={i.label}
-          className={`${panelClass} border-l-4 border-l-teal-600`}
+          className={`${panelClass} min-w-0 border-l-4 border-l-teal-600`}
         >
           <p className="text-xs uppercase tracking-wider text-slate-500">
             {i.label}
           </p>
-          <p className="mt-3 break-words font-mono text-2xl font-semibold">
+          <p className="mt-3 font-mono text-2xl font-semibold [overflow-wrap:anywhere]">
             {i.value}
           </p>
         </div>

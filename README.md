@@ -103,6 +103,8 @@ Keempat halaman operasional kini memakai milestone PostgreSQL: buat paket pekerj
 
 Finance menyediakan ledger biaya per project, kategori, tanggal transaksi, nomor invoice/referensi, serta uraian. Posting biaya memperbarui actual cost dalam transaksi yang sama. Nominal memakai Decimal; request duplikat tidak menggandakan biaya. Saldo actual sebelum migrasi dipertahankan sebagai opening balance. Setelah ledger tersedia, actual cost tidak boleh ditimpa melalui Project Register.
 
+Halaman PO Customer menampilkan nilai PO Closed sebelum PPN dan nominal PPN Closed secara terpisah. Closed mengikuti PO bernomor berstatus Selesai, terpisah dari status proyek. Ringkasan hanya memakai data yang dapat diakses pengguna dan nominal PPN tersimpan; seluruh nilai rupiah ditampilkan penuh dengan presisi desimal.
+
 Admin dan Project Manager dapat memperbarui PO/budget/forecast dan membatalkan biaya dengan alasan. Pembatalan tetap disimpan dalam ledger serta audit log. Forecast di bawah actual ditandai untuk ditinjau.
 
 Reports menghasilkan PDF dan Excel di server untuk portfolio, material aktif, milestone, dan ledger. Filter tanggal milestone mengikuti planned finish; ledger mengikuti spent date. Portfolio/material adalah snapshot saat ekspor. Batas 5.000 baris per ekspor. Nilai Excel yang melampaui presisi 15 digit disimpan sebagai teks agar nominal tidak berubah. PDF memakai font Latin; karakter di luar cakupan font ditandai dan tersedia utuh di Excel.

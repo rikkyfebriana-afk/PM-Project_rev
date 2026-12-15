@@ -4,6 +4,7 @@ import { useActionState, useRef, useState } from 'react';
 import { ArrowLeft, FileText, LayoutGrid, List, Search } from 'lucide-react';
 import { saveCustomerPo } from '@/app/actions/customer-po';
 import type { CustomerPoData } from '@/lib/customer-po/queries';
+import { exactPoMoney } from '@/lib/finance/po-summary';
 import { poStatuses, poStatusLabels } from '@/lib/customer-po/validation';
 import { idleState } from '@/lib/operations/validation';
 import { DocumentUpload } from './document-upload';
@@ -18,12 +19,7 @@ import {
 } from './workspace-ui';
 
 type Po = CustomerPoData['projects'][number];
-const money = (v: string) =>
-  new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 2,
-  }).format(Number(v));
+const money = exactPoMoney;
 const date = (value: string) =>
   value
     ? new Intl.DateTimeFormat('id-ID', {
@@ -226,6 +222,7 @@ export function CustomerPoWorkspace({ data }: { data: CustomerPoData }) {
         demo={data.demoMode}
       />
       <Metrics
+        columns={3}
         items={[
           { label: 'PO tercatat', value: data.totals.registered },
           { label: 'Belum dilengkapi', value: data.totals.missing },
@@ -234,8 +231,18 @@ export function CustomerPoWorkspace({ data }: { data: CustomerPoData }) {
             value: money(data.totals.value),
           },
           { label: 'PPN proyek aktif', value: money(data.totals.tax) },
+          {
+            label: 'Nilai PO Closed (tanpa PPN)',
+            value: money(data.totals.closedValue),
+          },
+          { label: 'PPN PO Closed', value: money(data.totals.closedTax) },
         ]}
       />
+      <p className="text-xs leading-5 text-slate-500">
+        PO Closed: {data.totals.closedCount} PO bernomor dengan status Selesai.
+        PPN memakai nominal yang dicatat pada PO. Nilai proyek aktif mengikuti
+        status proyek; ringkasan mencakup seluruh data yang dapat Anda akses.
+      </p>
       <section className={`${panelClass} grid gap-4 md:grid-cols-[1fr_240px]`}>
         <Field label="Cari PO, customer, atau proyek">
           <div className="relative">

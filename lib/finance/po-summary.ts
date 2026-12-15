@@ -48,6 +48,29 @@ export function summarizeFinancePo(projects: PoProject[]) {
     };
   });
 }
+/** Closed follows the customer PO status; project lifecycle is a separate measure. */
+export function summarizeClosedCustomerPo(
+  projects: (PoProject & { customerPoTax: string })[],
+) {
+  const closed = projects.filter(
+    (project) => financePoGroup(project) === 'COMPLETED',
+  );
+  const value = closed.reduce(
+    (total, project) => total + cents(project.poValue),
+    0n,
+  );
+  const tax = closed.reduce(
+    (total, project) => total + cents(project.customerPoTax),
+    0n,
+  );
+  const decimal = (value: bigint) =>
+    `${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
+  return {
+    closedCount: closed.length,
+    closedValue: decimal(value),
+    closedTax: decimal(tax),
+  };
+}
 export function exactPoMoney(value: string) {
   const [whole, fraction = '00'] = value.split('.');
   return `Rp ${BigInt(whole).toLocaleString('id-ID')}${Number(fraction) ? ',' + fraction.padEnd(2, '0') : ''}`;
