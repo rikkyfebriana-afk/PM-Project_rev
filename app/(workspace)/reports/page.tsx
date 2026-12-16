@@ -6,6 +6,7 @@ import { BoardReportInputError } from '@/lib/reports/board/model';
 import { boardFilterSchema } from '@/lib/reports/board/validation';
 import { BoardReportsWorkspace } from '@/components/modules/board-reports-workspace';
 import { ReportsWorkspace } from '@/components/modules/reports-workspace';
+import { ReportTabs } from '@/components/modules/report-tabs';
 
 export const metadata = { title: 'Laporan BOD' };
 export const maxDuration = 60;
@@ -63,6 +64,7 @@ export default async function ReportsPage({
   }
   return (
     <>
+      <ReportTabs active="board" />
       <BoardReportsWorkspace
         key={`${board.year}:${parsed.data.projectId}`}
         data={{ ...board, sheets: [] }}

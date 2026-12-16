@@ -74,6 +74,22 @@ export type BoardReportData = {
   warnings: string[];
 };
 
+/** Shared presentation content without the internal BOD financial summary. */
+export type ReportPresentationData = Pick<
+  BoardReportData,
+  | 'companyName'
+  | 'generatedAt'
+  | 'today'
+  | 'year'
+  | 'scopeLabel'
+  | 'projectId'
+  | 'demoMode'
+  | 'projectOptions'
+  | 'slides'
+  | 'sheets'
+  | 'warnings'
+> & { audience?: 'customer' };
+
 /** Normalized snapshot fields: date-only YYYY-MM-DD, decimal values as exact strings. */
 export type BoardRecord = Record<string, string | number | boolean | null>;
 export type BoardProject = {

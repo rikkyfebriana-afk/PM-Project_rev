@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/*': ['./certs/supabase-ca.crt'],
     '/api/reports/board': ['./public/brand/arsko-asb-transparent.png'],
+    '/api/reports/customer': ['./public/brand/arsko-asb-transparent.png'],
   },
 };
 

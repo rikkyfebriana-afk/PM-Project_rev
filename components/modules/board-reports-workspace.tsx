@@ -33,6 +33,7 @@ import type {
   BoardChart,
   BoardMetric,
   BoardReportData,
+  ReportPresentationData,
   BoardSlide,
 } from '@/lib/reports/board/types';
 import { exactPoMoney } from '@/lib/finance/po-summary';
@@ -95,6 +96,27 @@ function Metric({ metric, dark }: { metric: BoardMetric; dark: boolean }) {
   );
 }
 
+function CustomerProgressCell({ value }: { value: string }) {
+  const match = value.match(/^(\d+(?:,\d{1,2})?)%(?:\n|$)/);
+  const progress = match ? Number(match[1].replace(',', '.')) : null;
+  return (
+    <>
+      {value}
+      {progress !== null && progress >= 0 && progress <= 100 ? (
+        <span
+          aria-hidden="true"
+          className="mt-2 block h-1.5 w-full max-w-28 overflow-hidden rounded-full bg-slate-100"
+        >
+          <span
+            className="block h-full rounded-full bg-teal-600"
+            style={{ width: `${progress}%` }}
+          />
+        </span>
+      ) : null}
+    </>
+  );
+}
+
 function ReportChart({
   chart,
   compact = false,
@@ -135,7 +157,7 @@ function ReportChart({
       axisLine={false}
       tickLine={false}
       width={76}
-      allowDecimals={chart.unit !== 'PO'}
+      allowDecimals={!['PO', 'proyek'].includes(chart.unit)}
     />
   );
   const tooltip = (
@@ -265,14 +287,14 @@ function ReportChart({
   );
 }
 
-function ReportSlide({
+export function ReportSlide({
   slide,
   data,
   index,
   presenting = false,
 }: {
   slide: BoardSlide;
-  data: BoardReportData;
+  data: ReportPresentationData;
   index: number;
   presenting?: boolean;
 }) {
@@ -298,7 +320,10 @@ function ReportSlide({
             <p
               className={`mt-1 text-[10px] uppercase tracking-[0.2em] ${dark ? 'text-slate-300' : 'text-slate-500'}`}
             >
-              Laporan Direksi {data.demoMode ? ' / DEMO' : ''}
+              {data.audience === 'customer'
+                ? 'Progress Customer'
+                : 'Laporan Direksi'}{' '}
+              {data.demoMode ? ' / DEMO' : ''}
             </p>
           </div>
         </div>
@@ -331,7 +356,9 @@ function ReportSlide({
           <p className="mt-6 text-sm leading-relaxed text-teal-100">
             {data.scopeLabel}
             <br />
-            Aktivitas tahun {data.year} · Kondisi terkini{' '}
+            {data.audience === 'customer'
+              ? 'Kondisi terkini'
+              : `Aktivitas tahun ${data.year} · Kondisi terkini`}{' '}
             {formatDate(data.generatedAt)}
           </p>
         )}
@@ -399,7 +426,11 @@ function ReportSlide({
                         key={columnIndex}
                         className="max-w-[420px] whitespace-pre-line px-3 py-3 align-top [overflow-wrap:anywhere] first:pl-0 first:font-medium last:pr-0"
                       >
-                        {cell}
+                        {data.audience === 'customer' ? (
+                          <CustomerProgressCell value={cell} />
+                        ) : (
+                          cell
+                        )}
                       </td>
                     ))}
                   </tr>
@@ -441,7 +472,12 @@ function ReportSlide({
             </ul>
           ))}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[10px]">
-          <p>Internal perusahaan · {data.scopeLabel}</p>
+          <p>
+            {data.audience === 'customer'
+              ? 'Untuk customer'
+              : 'Internal perusahaan'}{' '}
+            · {data.scopeLabel}
+          </p>
           <p className="tabular-nums">
             {index + 1} / {data.slides.length}
           </p>

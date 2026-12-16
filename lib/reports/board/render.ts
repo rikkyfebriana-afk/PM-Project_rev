@@ -14,7 +14,7 @@ import pptxgen from 'pptxgenjs';
 import type {
   BoardColumn,
   BoardMetric,
-  BoardReportData,
+  ReportPresentationData,
   BoardSlide,
 } from './types.ts';
 
@@ -49,7 +49,7 @@ const hex = (s: string) =>
     parseInt(s.slice(2, 4), 16) / 255,
     parseInt(s.slice(4, 6), 16) / 255,
   );
-const stamp = (data: BoardReportData) =>
+const stamp = (data: ReportPresentationData) =>
   new Intl.DateTimeFormat('id-ID', {
     dateStyle: 'long',
     timeStyle: 'short',
@@ -57,7 +57,15 @@ const stamp = (data: BoardReportData) =>
   }).format(new Date(data.generatedAt)) + ' WIB';
 const logoPath = () =>
   path.join(process.cwd(), 'public', 'brand', 'arsko-asb-transparent.png');
-const scopeFooter = (data: BoardReportData) =>
+const reportTitle = (data: ReportPresentationData) =>
+  data.audience === 'customer' ? 'Laporan Progress Customer' : 'Laporan BOD';
+const audienceLabel = (data: ReportPresentationData) =>
+  data.audience === 'customer' ? 'Untuk customer' : 'Internal perusahaan';
+const periodLabel = (data: ReportPresentationData) =>
+  data.audience === 'customer'
+    ? 'Progress pada tanggal laporan'
+    : `Aktivitas tahun ${data.year}`;
+const scopeFooter = (data: ReportPresentationData) =>
   data.projectId
     ? data.projectOptions.find((p) => p.id === data.projectId)?.code ||
       'Project terpilih'
@@ -137,7 +145,7 @@ function lines(
   return result.length ? result : [''];
 }
 function pages(
-  data: BoardReportData,
+  data: ReportPresentationData,
   measure?: Measure,
   headerMeasure: Measure | undefined = measure,
 ): Page[] {
@@ -245,7 +253,7 @@ function pages(
   if (methodology.length) {
     // Consolidate repeated snapshot notes into an appendix, rather than
     // inserting a separate notes slide after every executive section.
-    const notesData: BoardReportData = {
+    const notesData: ReportPresentationData = {
       ...data,
       slides: [
         {
@@ -267,9 +275,11 @@ function pages(
   return result;
 }
 
-export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
+export async function renderBoardPdf(
+  data: ReportPresentationData,
+): Promise<Buffer> {
   const pdf = await PDFDocument.create();
-  pdf.setTitle(`Laporan BOD ${data.year} - ${data.companyName}`);
+  pdf.setTitle(`${reportTitle(data)} ${data.year} - ${data.companyName}`);
   pdf.setAuthor(data.companyName);
   pdf.setSubject(`${data.scopeLabel}; snapshot ${data.generatedAt}`);
   pdf.setCreationDate(new Date(data.generatedAt));
@@ -368,7 +378,7 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
       text(page, slide.takeaway, MARGIN, 282, 810, 19, 'D9E7EA');
       text(
         page,
-        `${scopeFooter(data)}\nAktivitas tahun ${data.year}\nKondisi data ${stamp(data)}`,
+        `${scopeFooter(data)}\n${periodLabel(data)}\nKondisi data ${stamp(data)}`,
         MARGIN,
         371,
         810,
@@ -503,7 +513,7 @@ export async function renderBoardPdf(data: BoardReportData): Promise<Buffer> {
     const footerColor = cover ? 'B4CDD5' : COLORS.muted;
     text(
       page,
-      `${data.demoMode ? 'DEMO / ' : ''}Internal perusahaan - ${scopeFooter(data)}`,
+      `${data.demoMode ? 'DEMO / ' : ''}${audienceLabel(data)} - ${scopeFooter(data)}`,
       MARGIN,
       514,
       720,
@@ -638,13 +648,13 @@ function drawPdfChart(page: PDFPage, slide: BoardSlide, text: PdfText) {
 }
 
 export async function renderBoardPowerPoint(
-  data: BoardReportData,
+  data: ReportPresentationData,
 ): Promise<Buffer> {
   const deck = new pptxgen();
   deck.layout = 'LAYOUT_WIDE';
   deck.author = data.companyName;
-  deck.subject = `Laporan BOD ${data.year}. ${data.scopeLabel}. Snapshot ${data.generatedAt}`;
-  deck.title = `Laporan BOD ${data.year} - ${data.companyName}`;
+  deck.subject = `${reportTitle(data)} ${data.year}. ${data.scopeLabel}. Snapshot ${data.generatedAt}`;
+  deck.title = `${reportTitle(data)} ${data.year} - ${data.companyName}`;
   deck.company = data.companyName;
   deck.theme = { headFontFace: 'Aptos Display', bodyFontFace: 'Aptos' };
   const factor = 1 / 72;
@@ -701,7 +711,7 @@ export async function renderBoardPowerPoint(
       text(page.title, MARGIN, 158, 790, 110, 40, COLORS.white, true);
       text(page.takeaway, MARGIN, 282, 810, 75, 19, 'D9E7EA');
       text(
-        `${scopeFooter(data)}\nAktivitas tahun ${data.year}\nKondisi data ${stamp(data)}`,
+        `${scopeFooter(data)}\n${periodLabel(data)}\nKondisi data ${stamp(data)}`,
         MARGIN,
         371,
         810,
@@ -879,7 +889,7 @@ export async function renderBoardPowerPoint(
       );
     }
     text(
-      `${data.demoMode ? 'DEMO / ' : ''}Internal perusahaan - ${scopeFooter(data)}`,
+      `${data.demoMode ? 'DEMO / ' : ''}${audienceLabel(data)} - ${scopeFooter(data)}`,
       MARGIN,
       514,
       730,
@@ -900,7 +910,7 @@ export async function renderBoardPowerPoint(
       [
         page.takeaway,
         ...(page.speakerNotes ?? page.notes),
-        `Ruang lingkup: ${data.scopeLabel}. Snapshot: ${data.generatedAt}. Angka aktivitas untuk tahun ${data.year}.`,
+        `Ruang lingkup: ${data.scopeLabel}. Snapshot: ${data.generatedAt}. ${periodLabel(data)}.`,
       ].join('\n'),
     );
   }
@@ -999,18 +1009,23 @@ function excelValue(
   return str;
 }
 
-export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
+export async function renderBoardExcel(
+  data: ReportPresentationData,
+): Promise<Buffer> {
   const book = new ExcelJS.Workbook();
   book.creator = data.companyName;
   book.created = new Date(data.generatedAt);
-  book.title = `Laporan BOD ${data.year}`;
+  book.title = `${reportTitle(data)} ${data.year}`;
   book.subject = `${data.scopeLabel}; snapshot ${data.generatedAt}`;
   const intro = book.addWorksheet('Panduan');
   intro.columns = [{ width: 30 }, { width: 110 }];
   intro.addRows([
-    ['Laporan BOD', data.companyName],
+    [reportTitle(data), data.companyName],
     ['Ruang lingkup', data.scopeLabel],
-    ['Tahun aktivitas', data.year],
+    [
+      data.audience === 'customer' ? 'Tanggal laporan' : 'Tahun aktivitas',
+      data.audience === 'customer' ? data.today : data.year,
+    ],
     ['Kondisi data', stamp(data)],
     [
       'Dasar data',
@@ -1020,7 +1035,9 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
     ],
     [
       'Periode',
-      'PO bulanan dan buku biaya mengikuti tahun pilihan. Status proyek, biaya ringkasan, invoice, dan stok adalah kondisi saat laporan dibuat.',
+      data.audience === 'customer'
+        ? 'Status PO, progres dan target proyek merupakan kondisi terkini pada tanggal laporan, bukan riwayat akhir periode.'
+        : 'PO bulanan dan buku biaya mengikuti tahun pilihan. Status proyek, biaya ringkasan, invoice, dan stok adalah kondisi saat laporan dibuat.',
     ],
     [
       'Presisi',
@@ -1037,7 +1054,9 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
     row.alignment = { vertical: 'top', wrapText: true };
     row.height = 36;
   });
-  const summary = book.addWorksheet('Ringkasan BOD', {
+  const summaryName =
+    data.audience === 'customer' ? 'Ringkasan Customer' : 'Ringkasan BOD';
+  const summary = book.addWorksheet(summaryName, {
     views: [{ state: 'frozen', ySplit: 1 }],
   });
   summary.columns = [{ width: 32 }, { width: 48 }, { width: 100 }];
@@ -1058,7 +1077,7 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
     for (const note of slide.notes)
       summary.addRow([slide.section, 'Keterangan', note]);
   }
-  const usedNames = new Set(['panduan', 'ringkasan bod']);
+  const usedNames = new Set(['panduan', summaryName.toLowerCase()]);
   for (const detail of data.sheets) {
     if (!detail.columns.length) continue;
     const base =
@@ -1092,7 +1111,7 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
       color: { argb: `FF${COLORS.navy}` },
     };
     sheet.getCell(2, 1).value =
-      `${data.scopeLabel}. Kondisi data ${stamp(data)}. Tahun aktivitas ${data.year}.${data.demoMode ? ' DEMO.' : ''}`;
+      `${data.scopeLabel}. Kondisi data ${stamp(data)}. ${periodLabel(data)}.${data.demoMode ? ' DEMO.' : ''}`;
     sheet.getRow(2).alignment = { wrapText: true, vertical: 'middle' };
     sheet.getRow(2).height = 36;
     sheet.getRow(4).values = detail.columns.map((c) => c.label);
@@ -1121,7 +1140,7 @@ export async function renderBoardExcel(data: BoardReportData): Promise<Buffer> {
     sheet.pageSetup.printTitlesRow = '1:4';
   }
   for (const sheet of book.worksheets.filter((s) => s.name !== 'Panduan')) {
-    const header = sheet.name === 'Ringkasan BOD' ? 1 : 4;
+    const header = sheet.name === summaryName ? 1 : 4;
     sheet.getRow(header).height = 32;
     sheet.getRow(header).eachCell((cell) => {
       cell.fill = {
