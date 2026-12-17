@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useActionState, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { syncBoqBudgetAction } from '@/app/actions/boq-budget';
+import { refreshOrderBoqRevision } from '@/app/actions/boq-order-revision';
 import type { BoqItemTypeValue, BoqWorkspaceData } from '@/lib/boq/types';
 import { exactPoMoney } from '@/lib/finance/po-summary';
 import { idleState } from '@/lib/operations/validation';
@@ -48,6 +49,10 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
     idleState,
   );
   const costing = data.costing;
+  const [orderState, orderAction, orderPending] = useActionState(
+    refreshOrderBoqRevision,
+    idleState,
+  );
   const revision = costing?.revision;
   const selectedProject = data.projects.find(
     (project) => project.id === costing?.projectId,
@@ -73,6 +78,14 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
   useEffect(() => {
     if (state.status === 'success') router.refresh();
   }, [state, router]);
+  useEffect(() => {
+    if (
+      orderState.status === 'success' &&
+      'reviewUrl' in orderState &&
+      typeof orderState.reviewUrl === 'string'
+    )
+      router.push(orderState.reviewUrl);
+  }, [orderState, router]);
 
   return (
     <section
@@ -270,6 +283,75 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                     diisi agar rencana budget lebih akurat.
                   </p>
                 )}
+                {costing.staleOrderItemCount > 0 && (
+                  <div
+                    role="status"
+                    className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950"
+                  >
+                    <p>
+                      <strong>
+                        {costing.staleOrderItemCount} item memakai jumlah
+                        pesanan yang sudah berubah.
+                      </strong>{' '}
+                      Periksa revisi kebutuhan untuk memakai jumlah pesanan
+                      terbaru. Angka pada revisi ini tetap mengikuti snapshot
+                      yang tercatat.
+                    </p>
+                    {data.canApprove &&
+                      !data.demoMode &&
+                      selectedProject?.canEdit &&
+                      (revision.status === 'DRAFT' ||
+                        revision.status === 'APPROVED') && (
+                        <form action={orderAction} className="space-y-3">
+                          <input
+                            type="hidden"
+                            name="projectId"
+                            value={costing.projectId}
+                          />
+                          <input
+                            type="hidden"
+                            name="boqId"
+                            value={revision.id}
+                          />
+                          <input
+                            type="hidden"
+                            name="expectedVersion"
+                            value={costing.latestVersion}
+                          />
+                          <label className="flex items-start gap-2 text-xs leading-5">
+                            <input
+                              type="checkbox"
+                              name="confirm"
+                              value="yes"
+                              required
+                              className="mt-1"
+                            />
+                            Buat Draft revisi kebutuhan dengan jumlah pesanan
+                            terbaru untuk diperiksa sebelum approval.
+                          </label>
+                          <Button
+                            type="submit"
+                            disabled={orderPending}
+                            variant="outline"
+                            className="bg-white"
+                          >
+                            {orderPending
+                              ? 'Membuat revisi…'
+                              : 'Buat revisi kebutuhan'}
+                          </Button>
+                        </form>
+                      )}
+                    {orderState.status !== 'idle' && (
+                      <p
+                        role={
+                          orderState.status === 'error' ? 'alert' : 'status'
+                        }
+                      >
+                        {orderState.message}
+                      </p>
+                    )}
+                  </div>
+                )}
                 <p className="text-xs leading-5 text-[#6e7e88]">
                   Diterima mencakup material yang telah diterima proyek,
                   termasuk dari gudang. Dari gudang adalah bagian dari jumlah
@@ -311,6 +393,41 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                             <span className="mt-1 block break-words font-mono text-xs text-[#6e7e88]">
                               {item.itemCode ?? 'Tanpa kode'}
                             </span>
+                            {item.quantityBasis === 'PER_ORDER_UNIT' ? (
+                              <details className="mt-2 text-xs leading-5 text-teal-800">
+                                <summary className="cursor-pointer font-semibold">
+                                  Per unit pesanan ·{' '}
+                                  {item.orderAllocations.length} alokasi
+                                  {item.orderBasisStale
+                                    ? ' · Perlu revisi'
+                                    : ''}
+                                </summary>
+                                <ul className="mt-2 space-y-2">
+                                  {item.orderAllocations.map((allocation) => (
+                                    <li
+                                      key={allocation.packageId}
+                                      className="rounded border border-teal-100 bg-teal-50/60 p-2"
+                                    >
+                                      <strong>
+                                        {allocation.packageCode} —{' '}
+                                        {allocation.packageName}
+                                      </strong>
+                                      <br />
+                                      {quantity(
+                                        allocation.quantityPerUnit,
+                                      )}{' '}
+                                      {item.unit} per {allocation.packageUnit} ×{' '}
+                                      {quantity(allocation.orderQuantity)}{' '}
+                                      {allocation.packageUnit}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </details>
+                            ) : (
+                              <p className="mt-2 text-xs text-slate-400">
+                                Total kebutuhan proyek
+                              </p>
+                            )}
                           </td>
                           <td className="p-3">{typeLabels[item.itemType]}</td>
                           <td className="p-3 text-right tabular-nums">

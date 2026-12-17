@@ -5,6 +5,11 @@ import type { BoqImportRowInput, BoqWorkspaceProject } from '@/lib/boq/types';
 import { idleState } from '@/lib/operations/validation';
 import { exactPoMoney } from '@/lib/finance/po-summary';
 import {
+  OrderBasisEditor,
+  previewOrderQuantity,
+  displayOrderQuantity,
+} from './order-basis-editor';
+import {
   Field,
   inputClass,
   buttonClass,
@@ -19,9 +24,10 @@ const emptyRow = (n: number): BoqImportRowInput => ({
   quantity: '1',
   unitPrice: '0',
 });
-function rowTotal(row: BoqImportRowInput) {
+function rowTotal(row: BoqImportRowInput, quantity: string | null) {
   if (
-    !/^\d{1,14}(\.\d{1,4})?$/.test(row.quantity) ||
+    !quantity ||
+    !/^\d{1,14}(\.\d{1,4})?$/.test(quantity) ||
     !/^\d{1,16}(\.\d{1,2})?$/.test(row.unitPrice)
   )
     return null;
@@ -29,7 +35,9 @@ function rowTotal(row: BoqImportRowInput) {
     const [a, b = ''] = s.split('.');
     return BigInt(a) * 10n ** BigInt(n) + BigInt(b.padEnd(n, '0'));
   };
-  return (scaled(row.quantity, 4) * scaled(row.unitPrice, 2) + 5000n) / 10000n;
+  const total =
+    (scaled(quantity, 4) * scaled(row.unitPrice, 2) + 5000n) / 10000n;
+  return total <= 999999999999999999n ? total : null;
 }
 const amount = (c: bigint) =>
   exactPoMoney(`${c / 100n}.${String(c % 100n).padStart(2, '0')}`);
@@ -44,9 +52,23 @@ export function BoqManualForm({
 }) {
   const [rows, setRows] = useState<BoqImportRowInput[]>([emptyRow(1)]);
   const [state, action, pending] = useActionState(saveManualBoq, idleState);
-  const totals = rows.map(rowTotal);
+  const orders = project.orders ?? [];
+  const previews = rows.map((row) => previewOrderQuantity(row, orders));
+  const totals = rows.map((row, index) =>
+    rowTotal(row, previews[index].quantity),
+  );
+  const invalidTotals = totals.some((value) => value === null);
+  const submitRows = rows.map((row, index) =>
+    row.quantityBasis === 'PER_ORDER_UNIT'
+      ? { ...row, quantity: previews[index].quantity ?? '0' }
+      : row,
+  );
   const update = (index: number, key: keyof BoqImportRowInput, value: string) =>
     setRows(rows.map((r, i) => (i === index ? { ...r, [key]: value } : r)));
+  const updateRow = (index: number, changes: Partial<BoqImportRowInput>) =>
+    setRows(
+      rows.map((row, at) => (at === index ? { ...row, ...changes } : row)),
+    );
   return (
     <details className="min-w-0 border border-teal-200 bg-teal-50/40 p-3 text-center text-slate-800 sm:p-4">
       <summary className="cursor-pointer text-base font-semibold text-teal-900">
@@ -71,7 +93,11 @@ export function BoqManualForm({
       >
         <input type="hidden" name="projectId" value={project.id} />
         <input type="hidden" name="expectedVersion" value={version} />
-        <input type="hidden" name="manualRows" value={JSON.stringify(rows)} />
+        <input
+          type="hidden"
+          name="manualRows"
+          value={JSON.stringify(submitRows)}
+        />
         <fieldset disabled={!enabled || pending} className="space-y-4">
           {rows.map((r, index) => (
             <div
@@ -146,7 +172,13 @@ export function BoqManualForm({
                     onChange={(e) => update(index, 'unit', e.target.value)}
                   />
                 </Field>
-                <Field label="Quantity">
+                <Field
+                  label={
+                    r.quantityBasis === 'PER_ORDER_UNIT'
+                      ? 'Quantity total (otomatis)'
+                      : 'Quantity total proyek'
+                  }
+                >
                   <input
                     aria-label={`Quantity baris ${index + 1}`}
                     className={inputClass}
@@ -154,7 +186,12 @@ export function BoqManualForm({
                     min="0.0001"
                     step="0.0001"
                     required
-                    value={r.quantity}
+                    readOnly={r.quantityBasis === 'PER_ORDER_UNIT'}
+                    value={
+                      r.quantityBasis === 'PER_ORDER_UNIT'
+                        ? (previews[index].quantity ?? '')
+                        : r.quantity
+                    }
                     onChange={(e) => update(index, 'quantity', e.target.value)}
                   />
                 </Field>
@@ -171,10 +208,24 @@ export function BoqManualForm({
                   />
                 </Field>
               </div>
+              <OrderBasisEditor
+                row={r}
+                orders={orders}
+                rowNumber={index + 1}
+                onChange={(changes) => updateRow(index, changes)}
+              />
+              {r.quantityBasis === 'PER_ORDER_UNIT' &&
+                previews[index].quantity && (
+                  <p className="mt-3 text-xs leading-5 text-slate-600">
+                    Kebutuhan gabungan seluruh alokasi:{' '}
+                    {displayOrderQuantity(previews[index].quantity)} {r.unit}.
+                  </p>
+                )}
               <p className="mt-3 break-words text-center text-sm font-semibold">
                 Subtotal:{' '}
                 {totals[index] === null
-                  ? 'Periksa angka'
+                  ? (previews[index].issue ??
+                    'Periksa HPP atau batas total baris')
                   : amount(totals[index]!)}
               </p>
             </div>
@@ -194,7 +245,7 @@ export function BoqManualForm({
           </button>
           <p className="break-words text-lg font-semibold">
             Total:{' '}
-            {totals.some((v) => v === null)
+            {invalidTotals
               ? 'Periksa angka'
               : amount(totals.reduce<bigint>((s, v) => s + (v ?? 0n), 0n))}
           </p>
@@ -207,7 +258,10 @@ export function BoqManualForm({
             Saya sudah memeriksa seluruh item dan setuju membuat revisi Draft
             baru, menggantikan Draft sebelumnya bila ada.
           </label>
-          <button className={buttonClass} disabled={!enabled || pending}>
+          <button
+            className={buttonClass}
+            disabled={!enabled || pending || invalidTotals}
+          >
             {pending ? 'Menyimpan…' : 'Simpan BoQ manual sebagai Draft'}
           </button>
         </fieldset>

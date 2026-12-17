@@ -101,6 +101,10 @@ Keempat halaman operasional kini memakai milestone PostgreSQL: buat paket pekerj
 
 ## Finance, Reports, dan Settings
 
+Projects menyediakan **Rincian pesanan proyek**: beberapa barang/jasa dengan kode, nama, jumlah, satuan, dan site. Rincian memakai paket pekerjaan yang sama dengan Project Hub; realisasi selesai mengikuti seluruh tahap wajib (Delivery memakai jumlah diterima), bukan asumsi dari status Closed. Jumlah dengan satuan berbeda tetap ditampilkan terpisah. Admin/Project Manager dapat melengkapi metadata pesanan proyek Closed tanpa mengubah status atau progresnya. Satuan dikunci setelah dipakai pada realisasi atau riwayat BoQ, dan jumlah tidak boleh kurang dari alokasi batch.
+
+Input manual BoQ menyediakan dasar **Total kebutuhan proyek** atau **Per unit pesanan**. Satu baris material dapat menjumlahkan kontribusi beberapa pesanan sehingga SKU tidak ganda. Alokasi per unit menyimpan snapshot jumlah/satuan pesanan; perkalian kuantitas harus tepat hingga empat desimal dan HPP dihitung hingga dua desimal. BoQ lama dan impor Excel tetap total proyek. Perubahan jumlah pesanan menandai kebutuhan yang kedaluwarsa; **Buat revisi kebutuhan** menghasilkan Draft baru untuk diperiksa. Baseline, kebutuhan material, dan budget baru berubah setelah approval, sementara stok gudang mengikuti konfirmasi pengambilan yang sudah ada. Jalankan migrasi `20261217090000_boq_order_quantity_basis` sebelum merilis kode ini.
+
 Finance menyediakan ledger biaya per project, kategori, tanggal transaksi, nomor invoice/referensi, serta uraian. Posting biaya memperbarui actual cost dalam transaksi yang sama. Nominal memakai Decimal; request duplikat tidak menggandakan biaya. Saldo actual sebelum migrasi dipertahankan sebagai opening balance. Setelah ledger tersedia, actual cost tidak boleh ditimpa melalui Project Register.
 
 Halaman PO Customer menampilkan nilai PO Closed sebelum PPN dan nominal PPN Closed secara terpisah. Closed mengikuti PO bernomor berstatus Selesai, terpisah dari status proyek. Ringkasan hanya memakai data yang dapat diakses pengguna dan nominal PPN tersimpan; seluruh nilai rupiah ditampilkan penuh dengan presisi desimal.

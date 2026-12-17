@@ -313,6 +313,8 @@ model BoqItem {
   quantity    Decimal     @db.Decimal(18, 4)
   unitPrice   Decimal     @db.Decimal(18, 2)
   lineTotal   Decimal     @db.Decimal(18, 2)
+  quantityBasis String   @default("TOTAL")
+  orderAllocations Json?
   boq         Boq         @relation(fields: [boqId], references: [id], onDelete: Cascade)
   material    Material?
   warehouseMovements WarehouseMovement[]

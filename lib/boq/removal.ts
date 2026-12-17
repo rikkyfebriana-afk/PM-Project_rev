@@ -7,6 +7,8 @@ import { prisma } from '@/lib/prisma';
 import { editableProjectWhere } from '@/lib/projects/access';
 import type { BoqImportResult, BoqRemovalPayload } from './types';
 import { MAX_BOQ_IMPORT_ROWS } from './types';
+import { readOrderAllocations } from './order-basis';
+import { orderBasisWrite } from './order-basis-server';
 import {
   boqRemovalPayloadHash,
   boqRemovalRequestAuditId,
@@ -263,6 +265,8 @@ export async function removeBoqItemInTransaction(
 
   const remaining = source.items.filter((item) => item.id !== removed.id);
   const originalItem = {
+    quantityBasis: removed.quantityBasis,
+    orderAllocations: removed.orderAllocations,
     id: removed.id,
     itemNo: removed.itemNo,
     itemCode: removed.itemCode,
@@ -275,6 +279,8 @@ export async function removeBoqItemInTransaction(
     lineTotal: removed.lineTotal.toFixed(2),
   };
   const clonedRows = remaining.map((item) => ({
+    quantityBasis: item.quantityBasis,
+    orderAllocations: item.orderAllocations,
     itemNo: item.itemNo,
     itemCode: item.itemCode,
     itemType: item.itemType,
@@ -337,7 +343,17 @@ export async function removeBoqItemInTransaction(
     await tx.boqItem.createMany({
       data: clonedRows
         .slice(offset, offset + 250)
-        .map((item) => ({ ...item, boqId: correction.id })),
+        .map((item) => ({
+          ...item,
+          ...orderBasisWrite({
+            quantityBasis: item.quantityBasis,
+            orderAllocations:
+              item.quantityBasis === 'PER_ORDER_UNIT'
+                ? readOrderAllocations(item.orderAllocations)
+                : null,
+          }),
+          boqId: correction.id,
+        })),
     });
 
   await tx.auditLog.create({

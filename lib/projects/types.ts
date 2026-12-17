@@ -1,3 +1,5 @@
+import type { ProjectOrderRecord } from '../project-orders/types';
+
 export const projectStatuses = [
   'ACTIVE',
   'ON_HOLD',
@@ -64,9 +66,11 @@ export type ProjectRecord = {
   actionsCount: number;
   updatedAt: string;
   canEdit: boolean;
+  orders?: ProjectOrderRecord[];
 };
 
 export type ProjectRegisterData = {
+  orderSites?: { id: string; projectId: string; code: string; name: string }[];
   projects: ProjectRecord[];
   managers: ProjectManagerOption[];
   metrics: {

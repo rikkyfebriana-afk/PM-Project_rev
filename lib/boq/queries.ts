@@ -13,6 +13,7 @@ import type {
 import { prisma } from '@/lib/prisma';
 import { accessibleProjectWhere } from '@/lib/projects/access';
 import { demoProjects } from '@/lib/projects/demo-data';
+import { orderBasisIsStale, readOrderAllocations } from './order-basis';
 
 // Portfolio/revision sums can exceed the precision of a single Decimal(18, 2) item.
 const CostDecimal = Prisma.Decimal.clone({ precision: 40 });
@@ -94,6 +95,7 @@ export async function getBoqWorkspaceData(
       name: project.name,
       clientName: project.clientName,
       canEdit: hasFullAccess(user.role),
+      orders: [],
     }));
     return {
       demoMode: true,
@@ -117,6 +119,17 @@ export async function getBoqWorkspaceData(
           name: true,
           clientName: true,
           projectManagerId: true,
+          packages: {
+            orderBy: { code: 'asc' },
+            select: {
+              id: true,
+              code: true,
+              name: true,
+              unit: true,
+              quantity: true,
+              site: { select: { name: true } },
+            },
+          },
         },
       }),
       prisma.boq.findMany({
@@ -211,7 +224,16 @@ export async function getBoqWorkspaceData(
         where: {
           AND: [accessibleProjectWhere(user, 'BOQ'), { id: selectedProjectId }],
         },
-        select: { id: true, budgetValue: true, updatedAt: true },
+        select: {
+          id: true,
+          budgetValue: true,
+          updatedAt: true,
+          boqs: {
+            orderBy: { version: 'desc' },
+            take: 1,
+            select: { version: true },
+          },
+        },
       }),
       prisma.boq.findFirst({
         where: { projectId: selectedProjectId, status: 'APPROVED' },
@@ -242,6 +264,8 @@ export async function getBoqWorkspaceData(
               quantity: true,
               unitPrice: true,
               lineTotal: true,
+              quantityBasis: true,
+              orderAllocations: true,
               material: {
                 select: {
                   projectId: true,
@@ -256,6 +280,15 @@ export async function getBoqWorkspaceData(
       }),
     ]);
     if (project) {
+      const orders = projectRows
+        .find((row) => row.id === selectedProjectId)!
+        .packages.map((pack) => ({
+          id: pack.id,
+          code: pack.code,
+          name: pack.name,
+          unit: pack.unit,
+          quantity: pack.quantity.toFixed(4),
+        }));
       const approvedTotal =
         approved?.items.reduce(
           (sum, item) => sum.plus(item.lineTotal),
@@ -279,6 +312,15 @@ export async function getBoqWorkspaceData(
         approvedTotalValue: approvedTotal?.toFixed(2) ?? null,
         differenceValue:
           approvedTotal?.minus(project.budgetValue).toFixed(2) ?? null,
+        latestVersion: project.boqs[0]?.version ?? 0,
+        staleOrderItemCount:
+          selectedRevision?.items.filter((item) =>
+            orderBasisIsStale(
+              item.quantityBasis,
+              item.orderAllocations,
+              orders,
+            ),
+          ).length ?? 0,
         revision: selectedRevision
           ? {
               id: selectedRevision.id,
@@ -310,6 +352,19 @@ export async function getBoqWorkspaceData(
                   quantity: item.quantity.toFixed(4),
                   unitPrice: item.unitPrice.toFixed(2),
                   lineTotal: item.lineTotal.toFixed(2),
+                  quantityBasis:
+                    item.quantityBasis === 'PER_ORDER_UNIT'
+                      ? 'PER_ORDER_UNIT'
+                      : 'TOTAL',
+                  orderAllocations:
+                    item.quantityBasis === 'PER_ORDER_UNIT'
+                      ? readOrderAllocations(item.orderAllocations)
+                      : [],
+                  orderBasisStale: orderBasisIsStale(
+                    item.quantityBasis,
+                    item.orderAllocations,
+                    orders,
+                  ),
                   receivedQty: material?.receivedQty.toFixed(4) ?? null,
                   installedQty: material?.installedQty.toFixed(4) ?? null,
                   warehouseIssuedQty:
@@ -331,6 +386,14 @@ export async function getBoqWorkspaceData(
       name: project.name,
       clientName: project.clientName,
       canEdit: hasFullAccess(user.role),
+      orders: project.packages.map((pack) => ({
+        id: pack.id,
+        code: pack.code,
+        name: pack.name,
+        unit: pack.unit,
+        quantity: pack.quantity.toFixed(4),
+        siteName: pack.site?.name ?? null,
+      })),
     })),
     boqs,
     costing,

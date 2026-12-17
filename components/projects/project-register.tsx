@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { ProjectForm } from '@/components/projects/project-form';
+import { ProjectOrderSummary } from '@/components/projects/project-orders';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -110,6 +111,7 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
       [
         'Code',
         'Project',
+        'Rincian Pesanan',
         'Client',
         'Status',
         'Health',
@@ -125,6 +127,9 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
       ...visibleProjects.map((project) => [
         project.code,
         project.name,
+        (project.orders ?? [])
+          .map((order) => `${order.name}: ${order.quantity} ${order.unit}`)
+          .join('; '),
         project.clientName ?? '',
         statusLabels[project.status],
         healthLabels[project.health],
@@ -205,6 +210,7 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
           canArchive={data.permissions.canArchive}
           demoMode={data.demoMode}
           onClose={closeEditor}
+          orderSites={data.orderSites ?? []}
         />
       )}
 
@@ -365,6 +371,12 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                                 {project.code} ·{' '}
                                 {project.clientName ?? 'No client'}
                               </small>
+                              <div className="mt-2">
+                                <ProjectOrderSummary
+                                  orders={project.orders ?? []}
+                                  compact
+                                />
+                              </div>
                             </span>
                           </div>
                         </td>
@@ -456,6 +468,12 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                       <p className="mt-1 text-[10px] text-[#87949d]">
                         {project.clientName ?? 'No client assigned'}
                       </p>
+                      <div className="mt-2">
+                        <ProjectOrderSummary
+                          orders={project.orders ?? []}
+                          compact
+                        />
+                      </div>
                     </div>
                     <HealthBadge health={project.health} />
                   </div>

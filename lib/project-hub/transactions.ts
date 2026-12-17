@@ -9,6 +9,7 @@ import { prisma } from '@/lib/prisma';
 import { lockEditableProject } from '@/lib/operations/transaction';
 import { summarizeTasks, validatePlan } from '@/lib/time-plan/model';
 import { serializeTask } from '@/lib/time-plan/serialize';
+import { referencedOrderIds } from '@/lib/project-orders/transactions';
 import {
   operationProgress,
   packageStageTotals,
@@ -231,6 +232,13 @@ export async function saveProjectPackageTransaction(
     if (duplicate && duplicate.id !== input.id)
       throw new ProjectHubError('Kode paket sudah digunakan pada proyek ini.');
     if (current) {
+      if (
+        current.unit !== fields.unit &&
+        (await referencedOrderIds(tx, project.id)).has(current.id)
+      )
+        throw new ProjectHubError(
+          'Satuan dikunci karena paket sudah menjadi dasar BoQ. Buat pesanan terpisah untuk satuan lain.',
+        );
       const rows = await tx.milestone.findMany({
         where: { packageId: current.id, projectId: project.id },
       });

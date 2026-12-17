@@ -21,6 +21,10 @@ import { reconcileMaterialStatus } from '@/lib/materials/validation';
 import { prisma } from '@/lib/prisma';
 import { editableProjectWhere } from '@/lib/projects/access';
 import { getSupabaseAdmin } from '@/lib/storage/supabase-admin';
+import {
+  loadBoqOrderPackages,
+  orderBasisApprovalIssues,
+} from '@/lib/boq/order-basis-server';
 
 const INSERT_BATCH_SIZE = 250;
 const CostDecimal = Prisma.Decimal.clone({ precision: 40 });
@@ -76,7 +80,7 @@ export async function commitBoqImportAction(
         'Mode demo hanya baca. Hubungkan PostgreSQL untuk mengimpor BoQ.',
     };
   }
-  if (user.role === 'VIEWER') {
+  if (!hasFullAccess(user.role)) {
     return {
       status: 'error',
       message: 'Akun Viewer tidak dapat mengimpor BoQ.',
@@ -444,6 +448,12 @@ export async function approveBoqRevisionAction(
           },
         });
         if (!draft) return { outcome: 'not-draft' as const };
+        const orderIssues = orderBasisApprovalIssues(
+          draft.items,
+          await loadBoqOrderPackages(transaction, draft.projectId),
+        );
+        if (orderIssues.length)
+          return { outcome: 'data-conflict' as const, issues: orderIssues };
 
         const currentApproved = await transaction.boq.findFirst({
           where: { projectId: draft.projectId, status: 'APPROVED' },

@@ -8,7 +8,9 @@ import { prisma } from '@/lib/prisma';
 import { accessibleProjectWhere } from '@/lib/projects/access';
 import { demoProjects } from '@/lib/projects/demo-data';
 import type { ProjectRecord, ProjectRegisterData } from '@/lib/projects/types';
-import type {ViewerScope} from '@/lib/viewer-permissions/model';
+import type { ViewerScope } from '@/lib/viewer-permissions/model';
+import { referencedOrderIds } from '@/lib/project-orders/transactions';
+import { projectOrderProgress } from '@/lib/project-orders/model';
 
 function toDateInput(date: Date | null) {
   return date?.toISOString().slice(0, 10) ?? null;
@@ -57,9 +59,33 @@ export async function getProjectRegisterData(
 
   const [rows, managers] = await Promise.all([
     prisma.project.findMany({
-      where: accessibleProjectWhere(user,scope),
+      where: accessibleProjectWhere(user, scope),
       orderBy: [{ updatedAt: 'desc' }, { code: 'asc' }],
       include: {
+        sites: {
+          select: { id: true, code: true, name: true, projectId: true },
+        },
+        packages: {
+          orderBy: { code: 'asc' },
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            unit: true,
+            quantity: true,
+            siteId: true,
+            requiredPhases: true,
+            updatedAt: true,
+            operations: {
+              select: {
+                phase: true,
+                targetQty: true,
+                actualQty: true,
+                acceptedQty: true,
+              },
+            },
+          },
+        },
         projectManager: {
           select: { id: true, displayName: true },
         },
@@ -85,6 +111,10 @@ export async function getProjectRegisterData(
       : Promise.resolve([]),
   ]);
 
+  const references = await referencedOrderIds(
+    prisma,
+    rows.map((project) => project.id),
+  );
   const projects: ProjectRecord[] = rows.map((project) => ({
     id: project.id,
     code: project.code,
@@ -116,6 +146,29 @@ export async function getProjectRegisterData(
     actionsCount: project._count.actionItems,
     updatedAt: project.updatedAt.toISOString(),
     canEdit: hasFullAccess(user.role),
+    orders: project.packages.map((order) => ({
+      id: order.id,
+      code: order.code,
+      name: order.name,
+      unit: order.unit,
+      quantity: order.quantity.toFixed(4),
+      siteId: order.siteId,
+      siteName:
+        project.sites.find((site) => site.id === order.siteId)?.name ?? null,
+      updatedAt: order.updatedAt.toISOString(),
+      unitLocked: order.operations.length > 0 || references.has(order.id),
+      hasBoqBasis: references.has(order.id),
+      ...projectOrderProgress(
+        order.quantity.toFixed(4),
+        order.requiredPhases,
+        order.operations.map((row) => ({
+          phase: row.phase,
+          targetQty: row.targetQty?.toFixed(4) ?? null,
+          actualQty: row.actualQty?.toFixed(4) ?? null,
+          acceptedQty: row.acceptedQty?.toFixed(4) ?? null,
+        })),
+      ),
+    })),
   }));
 
   return {
@@ -124,5 +177,6 @@ export async function getProjectRegisterData(
     metrics: metrics(projects),
     demoMode: false,
     permissions,
+    orderSites: rows.flatMap((project) => project.sites),
   };
 }

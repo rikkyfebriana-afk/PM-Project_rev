@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { initialProjectActionState } from '@/lib/projects/action-state';
+import { ProjectOrdersPanel, ProjectOrderSummary } from './project-orders';
 import {
   healthLabels,
   phaseLabels,
@@ -38,6 +39,7 @@ type ProjectFormProps = {
   canArchive: boolean;
   demoMode: boolean;
   onClose: () => void;
+  orderSites?: { id: string; projectId: string; code: string; name: string }[];
 };
 
 function FieldError({ messages }: { messages?: string[] }) {
@@ -93,6 +95,7 @@ export function ProjectForm({
   canArchive,
   demoMode,
   onClose,
+  orderSites = [],
 }: ProjectFormProps) {
   const router = useRouter();
   const action = project ? updateProjectAction : createProjectAction;
@@ -174,6 +177,25 @@ export function ProjectForm({
             <legend className="mb-5 border-b border-[#e7ebed] pb-3 text-xs font-bold uppercase tracking-[0.14em] text-[#324c5c]">
               Identity & control
             </legend>
+            {project ? (
+              <div className="rounded-lg border border-teal-100 bg-teal-50/40 p-4">
+                <p className="mb-2 text-xs font-semibold text-[#17364a]">
+                  Jumlah dan satuan pesanan
+                </p>
+                <ProjectOrderSummary orders={project.orders ?? []} />
+                <a
+                  href="#project-order-details"
+                  className="mt-3 inline-block text-xs font-semibold text-teal-800 underline underline-offset-4"
+                >
+                  Kelola rincian pesanan di bawah
+                </a>
+              </div>
+            ) : (
+              <p className="text-xs leading-5 text-slate-500">
+                Simpan proyek terlebih dahulu, lalu tambahkan rincian pesanan
+                dengan jumlah dan satuannya.
+              </p>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 label="Project code"
@@ -511,6 +533,15 @@ export function ProjectForm({
           </Button>
         </div>
       </form>
+
+      {project && (
+        <ProjectOrdersPanel
+          project={project}
+          sites={orderSites}
+          canEdit={masterEditable}
+          demoMode={demoMode}
+        />
+      )}
 
       {project && canArchive && (
         <form

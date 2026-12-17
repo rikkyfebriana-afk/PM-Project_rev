@@ -6,13 +6,18 @@ import { prisma } from '@/lib/prisma';
 import { lockEditableProject } from '@/lib/operations/transaction';
 import type { MutationState } from '@/lib/operations/validation';
 import { validateBoqImportPayload } from '@/lib/boq/validation';
+import { hasFullAccess } from '@/lib/auth/roles';
+import {
+  loadBoqOrderPackages,
+  orderBasisWrite,
+} from '@/lib/boq/order-basis-server';
 
 export async function saveManualBoq(
   _state: MutationState,
   form: FormData,
 ): Promise<MutationState> {
   const user = await getCurrentUser();
-  if (!user || user.role === 'VIEWER' || isLocalDemoMode())
+  if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
     return { status: 'error', message: 'Akses input manual BoQ ditolak.' };
   const request = z
     .object({
@@ -39,30 +44,31 @@ export async function saveManualBoq(
       status: 'error',
       message: 'Input manual maksimal 200 baris per revisi.',
     };
-  const parsed = validateBoqImportPayload({
+  const payload = {
     projectId: request.data.projectId,
     fileName: 'Input manual web',
     sheetName: 'Manual',
     rows,
-  });
-  if (!parsed.success)
-    return {
-      status: 'error',
-      message: parsed.issues
-        .slice(0, 10)
-        .map((i) => `${i.row ? `Baris ${i.row}: ` : ''}${i.message}`)
-        .join(' '),
-    };
+  };
   try {
     const message = await prisma.$transaction(
       async (tx) => {
         const project = await lockEditableProject(
           tx,
-          parsed.data.projectId,
+          request.data.projectId,
           user,
         );
         if (project.status === 'CLOSED' || project.status === 'CANCELLED')
           throw new Error('Buka kembali proyek sebelum membuat BoQ baru.');
+        const packages = await loadBoqOrderPackages(tx, project.id);
+        const parsed = validateBoqImportPayload(payload, packages);
+        if (!parsed.success)
+          throw new Error(
+            parsed.issues
+              .slice(0, 10)
+              .map((i) => `${i.row ? `Baris ${i.row}: ` : ''}${i.message}`)
+              .join(' '),
+          );
         const duplicate = await tx.boq.findFirst({
           where: { projectId: project.id, sourceHash: parsed.data.sourceHash },
           select: { version: true },
@@ -96,6 +102,7 @@ export async function saveManualBoq(
         await tx.boqItem.createMany({
           data: parsed.data.rows.map((r, i) => ({
             ...r,
+            ...orderBasisWrite(r),
             boqId: boq.id,
             sortOrder: i,
           })),

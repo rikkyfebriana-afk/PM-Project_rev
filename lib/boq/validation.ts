@@ -2,6 +2,11 @@ import { createHash } from 'node:crypto';
 
 import { Prisma } from '../../generated/prisma/client.ts';
 import { z } from 'zod';
+import {
+  normalizeOrderBasis,
+  type BoqOrderPackage,
+  type BoqOrderAllocationSnapshot,
+} from './order-basis.ts';
 
 import {
   boqItemTypes,
@@ -11,8 +16,9 @@ import {
 } from './types.ts';
 
 const MAX_REPORTED_ISSUES = 100;
-const MAX_QUANTITY = new Prisma.Decimal('99999999999999.9999');
-const MAX_MONEY = new Prisma.Decimal('9999999999999999.99');
+const ExactDecimal = Prisma.Decimal.clone({ precision: 40 });
+const MAX_QUANTITY = new ExactDecimal('99999999999999.9999');
+const MAX_MONEY = new ExactDecimal('9999999999999999.99');
 
 function normalizeText(value: string) {
   return value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
@@ -80,12 +86,9 @@ const importRowSchema = z
     unit: normalizedText('Satuan', 32).transform((value) =>
       value.toLocaleUpperCase('en-US'),
     ),
-    quantity: decimalText({
-      label: 'Kuantitas',
-      scale: 4,
-      maximum: MAX_QUANTITY,
-      strictlyPositive: true,
-    }),
+    quantity: z.string().trim().max(64),
+    quantityBasis: z.enum(['TOTAL', 'PER_ORDER_UNIT']).default('TOTAL'),
+    orderAllocations: z.unknown().optional(),
     unitPrice: decimalText({
       label: 'Harga satuan',
       scale: 2,
@@ -93,6 +96,21 @@ const importRowSchema = z
     }),
   })
   .superRefine((row, context) => {
+    if (row.quantityBasis === 'TOTAL') {
+      const parsed = decimalText({
+        label: 'Kuantitas',
+        scale: 4,
+        maximum: MAX_QUANTITY,
+        strictlyPositive: true,
+      }).safeParse(row.quantity);
+      if (!parsed.success)
+        for (const issue of parsed.error.issues)
+          context.addIssue({
+            code: 'custom',
+            path: ['quantity'],
+            message: issue.message,
+          });
+    }
     if (row.itemType === 'MATERIAL' && row.itemCode === null) {
       context.addIssue({
         code: 'custom',
@@ -118,8 +136,12 @@ const importPayloadSchema = z.object({
     ),
 });
 
-export type ValidatedBoqImportRow = z.infer<typeof importRowSchema> & {
+export type ValidatedBoqImportRow = Omit<
+  z.infer<typeof importRowSchema>,
+  'orderAllocations'
+> & {
   lineTotal: string;
+  orderAllocations?: BoqOrderAllocationSnapshot[];
 };
 
 export type ValidatedBoqImport = {
@@ -175,6 +197,8 @@ function canonicalHash(rows: ValidatedBoqImportRow[]) {
       unit,
       quantity,
       unitPrice,
+      quantityBasis,
+      orderAllocations,
     }) => ({
       itemNo,
       itemCode,
@@ -183,6 +207,9 @@ function canonicalHash(rows: ValidatedBoqImportRow[]) {
       unit,
       quantity,
       unitPrice,
+      ...(quantityBasis === 'PER_ORDER_UNIT'
+        ? { quantityBasis, orderAllocations }
+        : {}),
     }),
   );
   return createHash('sha256')
@@ -192,6 +219,7 @@ function canonicalHash(rows: ValidatedBoqImportRow[]) {
 
 export function validateBoqImportPayload(
   input: unknown,
+  orderPackages: BoqOrderPackage[] = [],
 ): BoqImportValidationResult {
   const parsed = importPayloadSchema.safeParse(input);
   if (!parsed.success) {
@@ -201,7 +229,7 @@ export function validateBoqImportPayload(
   const issues: BoqImportIssue[] = [];
   const seenItemNumbers = new Map<string, number>();
   const seenMaterialCodes = new Map<string, number>();
-  let totalValue = new Prisma.Decimal(0);
+  let totalValue = new ExactDecimal(0);
 
   const rows = parsed.data.rows.map((row, index): ValidatedBoqImportRow => {
     const canonicalItemNo = row.itemNo.toLocaleLowerCase('en-US');
@@ -229,8 +257,28 @@ export function validateBoqImportPayload(
       }
     }
 
-    const quantity = new Prisma.Decimal(row.quantity).toDecimalPlaces(4);
-    const unitPrice = new Prisma.Decimal(row.unitPrice).toDecimalPlaces(2);
+    let basis: ReturnType<typeof normalizeOrderBasis>;
+    try {
+      basis = normalizeOrderBasis(
+        row.quantityBasis,
+        row.orderAllocations,
+        orderPackages,
+      );
+    } catch (error) {
+      issues.push({
+        row: index + 1,
+        field: 'quantity',
+        message:
+          error instanceof Error
+            ? error.message
+            : 'Alokasi pesanan tidak valid.',
+      });
+      basis = { quantityBasis: 'TOTAL', orderAllocations: [], quantity: null };
+    }
+    const quantity = new ExactDecimal(
+      basis.quantity ?? (row.quantityBasis === 'TOTAL' ? row.quantity : '1'),
+    ).toDecimalPlaces(4);
+    const unitPrice = new ExactDecimal(row.unitPrice).toDecimalPlaces(2);
     const lineTotal = quantity
       .mul(unitPrice)
       .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -245,7 +293,15 @@ export function validateBoqImportPayload(
 
     totalValue = totalValue.plus(lineTotal);
     return {
-      ...row,
+      itemNo: row.itemNo,
+      itemCode: row.itemCode,
+      itemType: row.itemType,
+      description: row.description,
+      unit: row.unit,
+      quantityBasis: basis.quantityBasis,
+      ...(basis.quantityBasis === 'PER_ORDER_UNIT'
+        ? { orderAllocations: basis.orderAllocations }
+        : {}),
       quantity: quantity.toFixed(4),
       unitPrice: unitPrice.toFixed(2),
       lineTotal: lineTotal.toFixed(2),

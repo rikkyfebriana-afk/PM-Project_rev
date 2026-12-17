@@ -1,3 +1,7 @@
+import type {
+  BoqOrderAllocationInput,
+  BoqOrderAllocationSnapshot,
+} from './order-basis';
 export const BOQ_ALLOWED_EXTENSIONS = ['.xlsx', '.csv'] as const;
 
 export const BOQ_MAX_FILE_SIZE = 5 * 1024 * 1024;
@@ -30,6 +34,8 @@ export type BoqImportRowInput = {
   unit: string;
   quantity: string;
   unitPrice: string;
+  quantityBasis?: 'TOTAL' | 'PER_ORDER_UNIT';
+  orderAllocations?: BoqOrderAllocationInput[];
 };
 
 export type BoqImportPayload = {
@@ -104,6 +110,14 @@ export type BoqWorkspaceProject = {
   name: string;
   clientName: string | null;
   canEdit: boolean;
+  orders: {
+    id: string;
+    code: string;
+    name: string;
+    quantity: string;
+    unit: string;
+    siteName: string | null;
+  }[];
 };
 
 export type BoqWorkspaceRevision = {
@@ -150,6 +164,9 @@ export type BoqCostItem = {
   receivedQty: string | null;
   installedQty: string | null;
   warehouseIssuedQty: string | null;
+  quantityBasis: 'TOTAL' | 'PER_ORDER_UNIT';
+  orderAllocations: BoqOrderAllocationSnapshot[];
+  orderBasisStale: boolean;
 };
 
 export type BoqProjectCosting = {
@@ -161,6 +178,8 @@ export type BoqProjectCosting = {
   approvedTotalValue: string | null;
   /** Approved BoQ total minus the stored project budget. */
   differenceValue: string | null;
+  latestVersion: number;
+  staleOrderItemCount: number;
   revision: {
     id: string;
     version: number;

@@ -976,7 +976,11 @@ export function BoqImportWorkspace({
                         <Button
                           type="button"
                           variant="outline"
-                          disabled={isPending}
+                          disabled={
+                            isPending ||
+                            (revision.id === data.costing?.revision?.id &&
+                              data.costing.staleOrderItemCount > 0)
+                          }
                           onClick={() => {
                             setApprovalResult(null);
                             setApprovalTarget(revision);
