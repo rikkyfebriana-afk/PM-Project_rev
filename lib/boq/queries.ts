@@ -219,66 +219,79 @@ export async function getBoqWorkspaceData(
         (boq) =>
           boq.projectId === selectedProjectId && boq.status === 'APPROVED',
       ) ?? boqs.find((boq) => boq.projectId === selectedProjectId);
-    const [project, approved, selectedRevision] = await Promise.all([
-      prisma.project.findFirst({
-        where: {
-          AND: [accessibleProjectWhere(user, 'BOQ'), { id: selectedProjectId }],
-        },
-        select: {
-          id: true,
-          budgetValue: true,
-          updatedAt: true,
-          boqs: {
-            orderBy: { version: 'desc' },
-            take: 1,
-            select: { version: true },
+    const [project, financeProject, approved, selectedRevision] =
+      await Promise.all([
+        prisma.project.findFirst({
+          where: {
+            AND: [
+              accessibleProjectWhere(user, 'BOQ'),
+              { id: selectedProjectId },
+            ],
           },
-        },
-      }),
-      prisma.boq.findFirst({
-        where: { projectId: selectedProjectId, status: 'APPROVED' },
-        select: {
-          id: true,
-          version: true,
-          items: { select: { lineTotal: true } },
-        },
-      }),
-      prisma.boq.findFirst({
-        where: {
-          projectId: selectedProjectId,
-          id: selection.revisionId ?? defaultRevision?.id ?? '__no_revision__',
-        },
-        select: {
-          id: true,
-          version: true,
-          status: true,
-          items: {
-            orderBy: [{ sortOrder: 'asc' }, { itemNo: 'asc' }],
-            select: {
-              id: true,
-              itemNo: true,
-              itemCode: true,
-              itemType: true,
-              description: true,
-              unit: true,
-              quantity: true,
-              unitPrice: true,
-              lineTotal: true,
-              quantityBasis: true,
-              orderAllocations: true,
-              material: {
-                select: {
-                  projectId: true,
-                  receivedQty: true,
-                  installedQty: true,
-                  warehouseIssuedQty: true,
+          select: {
+            id: true,
+            updatedAt: true,
+            boqs: {
+              orderBy: { version: 'desc' },
+              take: 1,
+              select: { version: true },
+            },
+          },
+        }),
+        prisma.project.findFirst({
+          where: {
+            AND: [
+              accessibleProjectWhere(user, 'FINANCE'),
+              { id: selectedProjectId },
+            ],
+          },
+          select: { budgetValue: true },
+        }),
+        prisma.boq.findFirst({
+          where: { projectId: selectedProjectId, status: 'APPROVED' },
+          select: {
+            id: true,
+            version: true,
+            items: { select: { lineTotal: true } },
+          },
+        }),
+        prisma.boq.findFirst({
+          where: {
+            projectId: selectedProjectId,
+            id:
+              selection.revisionId ?? defaultRevision?.id ?? '__no_revision__',
+          },
+          select: {
+            id: true,
+            version: true,
+            status: true,
+            items: {
+              orderBy: [{ sortOrder: 'asc' }, { itemNo: 'asc' }],
+              select: {
+                id: true,
+                itemNo: true,
+                itemCode: true,
+                itemType: true,
+                description: true,
+                unit: true,
+                quantity: true,
+                unitPrice: true,
+                lineTotal: true,
+                quantityBasis: true,
+                orderAllocations: true,
+                material: {
+                  select: {
+                    projectId: true,
+                    receivedQty: true,
+                    installedQty: true,
+                    warehouseIssuedQty: true,
+                  },
                 },
               },
             },
           },
-        },
-      }),
-    ]);
+        }),
+      ]);
     if (project) {
       const orders = projectRows
         .find((row) => row.id === selectedProjectId)!
@@ -306,12 +319,14 @@ export async function getBoqWorkspaceData(
       costing = {
         projectId: project.id,
         projectUpdatedAt: project.updatedAt.toISOString(),
-        projectBudgetValue: project.budgetValue.toFixed(2),
+        projectBudgetValue: financeProject?.budgetValue.toFixed(2) ?? null,
         approvedBoqId: approved?.id ?? null,
         approvedVersion: approved?.version ?? null,
         approvedTotalValue: approvedTotal?.toFixed(2) ?? null,
         differenceValue:
-          approvedTotal?.minus(project.budgetValue).toFixed(2) ?? null,
+          financeProject && approvedTotal
+            ? approvedTotal.minus(financeProject.budgetValue).toFixed(2)
+            : null,
         latestVersion: project.boqs[0]?.version ?? 0,
         staleOrderItemCount:
           selectedRevision?.items.filter((item) =>

@@ -16,7 +16,8 @@ export async function POST(
   const user = await getCurrentUser();
   if (!user)
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  if(user.role==='VIEWER') return NextResponse.json({error:'Viewer hanya baca.'},{status:403});
+  if (user.role === 'VIEWER')
+    return NextResponse.json({ error: 'Viewer hanya baca.' }, { status: 403 });
   if (isLocalDemoMode()) {
     return NextResponse.json(
       { error: 'Upload dinonaktifkan pada mode demo lokal.' },
@@ -60,15 +61,41 @@ export async function POST(
       { status: 409 },
     );
 
+  const unavailable = () =>
+    NextResponse.json(
+      {
+        error:
+          'Penyimpanan belum dapat memverifikasi file. Coba verifikasi ulang.',
+        retryable: true,
+      },
+      { status: 503, headers: { 'Retry-After': '3' } },
+    );
   const supabase = getSupabaseAdmin();
-  const { data: fileInfo, error: fileInfoError } = await supabase.storage
-    .from(document.bucket)
-    .info(document.objectKey);
-  const storedSize =
-    fileInfo?.size === undefined ? null : BigInt(fileInfo.size);
+  let fileInfo;
+  try {
+    const result = await supabase.storage
+      .from(document.bucket)
+      .info(document.objectKey);
+    if (result.error || !result.data) return unavailable();
+    fileInfo = result.data;
+  } catch {
+    return unavailable();
+  }
+  // Missing or malformed storage metadata is not evidence of a bad upload.
+  let storedSize: bigint;
+  try {
+    if (
+      fileInfo.size === undefined ||
+      fileInfo.size === null ||
+      typeof fileInfo.contentType !== 'string'
+    )
+      return unavailable();
+    storedSize = BigInt(fileInfo.size);
+    if (storedSize < 0n) return unavailable();
+  } catch {
+    return unavailable();
+  }
   const matchesIntent =
-    !fileInfoError &&
-    fileInfo &&
     storedSize === document.sizeBytes &&
     fileInfo.contentType === document.mimeType;
 

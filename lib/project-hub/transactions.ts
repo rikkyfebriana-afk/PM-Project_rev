@@ -292,14 +292,6 @@ export async function getProjectCloseReadiness(
     where: { projectId },
     select: { id: true, quantity: true, requiredPhases: true },
   });
-  if (!packages.length)
-    return {
-      ready: false,
-      checked: false,
-      reasons: [
-        'Belum ada paket terstruktur; gunakan pemeriksaan penutupan proyek yang sudah berlaku.',
-      ],
-    };
   const [rows, openActions] = await Promise.all([
     tx.milestone.findMany({
       where: { projectId },
@@ -320,6 +312,16 @@ export async function getProjectCloseReadiness(
     }),
     tx.actionItem.count({ where: { projectId, status: { not: 'RESOLVED' } } }),
   ]);
+  // Legacy projects still have milestones and punch lists even without packages.
+  // Only an empty legacy project falls back to the master project's close checks.
+  if (!packages.length && !rows.length && !openActions)
+    return {
+      ready: false,
+      checked: false,
+      reasons: [
+        'Belum ada paket terstruktur; gunakan pemeriksaan penutupan proyek yang sudah berlaku.',
+      ],
+    };
   const reasons: string[] = [];
   for (const pack of packages) {
     const totals = packageStageTotals(

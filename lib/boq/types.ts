@@ -172,7 +172,8 @@ export type BoqCostItem = {
 export type BoqProjectCosting = {
   projectId: string;
   projectUpdatedAt: string;
-  projectBudgetValue: string;
+  /** Stored Finance budget; withheld when the account lacks FINANCE access. */
+  projectBudgetValue: string | null;
   approvedBoqId: string | null;
   approvedVersion: number | null;
   approvedTotalValue: string | null;

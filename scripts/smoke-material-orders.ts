@@ -419,6 +419,18 @@ export async function smokeBoqCosting({
       '450.00',
       'Viewer cannot adopt BoQ budget through forged actions',
     );
+    await db.query(`UPDATE "Project" SET "budgetValue"=771234.56 WHERE id='cost-project';
+      UPDATE "ViewerPermission" SET scopes=ARRAY['PROJECT','BOQ'] WHERE "userId"='smoke-viewer' AND "projectId"='cost-project'`);
+    for (const portfolioAccess of [false, true]) {
+      await db.query(`UPDATE "User" SET "viewerPortfolioAccess"=$1 WHERE id='smoke-viewer'`, [portfolioAccess]);
+      const boqOnly = await (await request('/boq?projectId=cost-project&revisionId=cost-boq')).text();
+      assert.ok(boqOnly.includes('QA private HPP material'), 'BoQ permission retains item/HPP access');
+      assert.ok(!boqOnly.includes('771234.56') && !boqOnly.includes('770909.56'), 'Stored Finance budget and its derived difference must never reach the BoQ HTML or RSC payload');
+      assert.ok(!boqOnly.includes('Budget proyek di Finance'));
+    }
+    await db.query(`UPDATE "ViewerPermission" SET scopes=ARRAY['PROJECT','PO','BOQ','FINANCE'] WHERE "userId"='smoke-viewer' AND "projectId"='cost-project'`);
+    const withFinance = await (await request('/boq?projectId=cost-project&revisionId=cost-boq')).text();
+    assert.ok(withFinance.includes('771234.56') && withFinance.includes('Budget proyek di Finance'));
     await login('smoke-admin');
     console.log(
       'PASS BoQ HPP item detail, exact subtotal budget approval, draft/retry protection, explicit legacy adoption, stale budget guards and Viewer cost isolation',

@@ -180,12 +180,16 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                 {selectedProject?.clientName || 'Customer belum diisi'}
               </p>
             </div>
-            <div className="grid gap-3 md:grid-cols-3">
-              <CostCard
-                label="Budget proyek di Finance"
-                value={costing.projectBudgetValue}
-                note="Budget yang saat ini tersimpan"
-              />
+            <div
+              className={`grid gap-3 ${costing.projectBudgetValue !== null ? 'md:grid-cols-3' : ''}`}
+            >
+              {costing.projectBudgetValue !== null && (
+                <CostCard
+                  label="Budget proyek di Finance"
+                  value={costing.projectBudgetValue}
+                  note="Budget yang saat ini tersimpan"
+                />
+              )}
               <CostCard
                 label={
                   costing.approvedVersion
@@ -195,19 +199,21 @@ export function BoqCostWorkspace({ data }: { data: BoqWorkspaceData }) {
                 value={costing.approvedTotalValue}
                 note="Material + jasa + lainnya pada baseline resmi"
               />
-              <CostCard
-                label="Selisih BoQ approved terhadap budget"
-                value={difference?.replace(/^-/, '') ?? null}
-                note={
-                  difference === null
-                    ? 'Belum ada baseline approved'
-                    : budgetMatches
-                      ? 'Budget sudah sama dengan BoQ approved'
-                      : difference.startsWith('-')
-                        ? 'Total BoQ lebih rendah dari budget tersimpan'
-                        : 'Total BoQ lebih tinggi dari budget tersimpan'
-                }
-              />
+              {costing.projectBudgetValue !== null && (
+                <CostCard
+                  label="Selisih BoQ approved terhadap budget"
+                  value={difference?.replace(/^-/, '') ?? null}
+                  note={
+                    difference === null
+                      ? 'Belum ada baseline approved'
+                      : budgetMatches
+                        ? 'Budget sudah sama dengan BoQ approved'
+                        : difference.startsWith('-')
+                          ? 'Total BoQ lebih rendah dari budget tersimpan'
+                          : 'Total BoQ lebih tinggi dari budget tersimpan'
+                  }
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-start justify-between gap-4 rounded border border-[#dce5e8] bg-[#f7fafb] p-4">

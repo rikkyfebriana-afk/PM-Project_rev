@@ -521,6 +521,96 @@ export async function smokeProjectHub({
       actualFinish: '2026-01-31',
       projectManagerId: '',
     };
+    await db.query(`
+      INSERT INTO "Project" (id,code,name,"clientName","updatedAt") VALUES
+        ('hub-legacy-close-fat','QA-HUB-LEGACY-FAT','QA legacy FAT close guard','QA customer',now()),
+        ('hub-legacy-close-action','QA-HUB-LEGACY-ACTION','QA legacy action close guard','QA customer',now()),
+        ('hub-legacy-close-empty','QA-HUB-LEGACY-EMPTY','QA empty legacy project','QA customer',now());
+      INSERT INTO "Milestone" (id,"projectId",phase,title,"plannedDate","updatedAt") VALUES
+        ('hub-legacy-close-fat-row','hub-legacy-close-fat','FAT','QA pending legacy FAT','2026-01-31',now());
+      INSERT INTO "ActionItem" (id,"projectId",title,status,"updatedAt") VALUES
+        ('hub-legacy-close-action-row','hub-legacy-close-action','QA open legacy action','OPEN',now());
+    `);
+    const legacyCloseValues = (id: string, code: string, name: string) => ({
+      ...projectValues,
+      id,
+      code,
+      name,
+      poValue: '0',
+      budgetValue: '0',
+      actualCost: '0',
+      forecastCost: '0',
+    });
+    const closeState = async (id: string) =>
+      (
+        await db.query(
+          `SELECT name,status,phase,"progressPct"::text AS progress,"actualFinish","updatedAt" FROM "Project" WHERE id=$1`,
+          [id],
+        )
+      ).rows[0];
+    for (const fixture of [
+      {
+        id: 'hub-legacy-close-fat',
+        code: 'QA-HUB-LEGACY-FAT',
+        name: 'QA legacy FAT close guard',
+        reason: 'milestone atau batch yang belum selesai',
+      },
+      {
+        id: 'hub-legacy-close-action',
+        code: 'QA-HUB-LEGACY-ACTION',
+        name: 'QA legacy action close guard',
+        reason: 'temuan atau tindak lanjut belum ditutup',
+      },
+    ]) {
+      const before = await closeState(fixture.id);
+      const rejected = await submit('updateProjectAction', {
+        ...legacyCloseValues(fixture.id, fixture.code, fixture.name),
+        updatedAt: await version('Project', fixture.id),
+      });
+      assert.ok(rejected.text.includes(fixture.reason), fixture.id);
+      assert.deepEqual(
+        await closeState(fixture.id),
+        before,
+        'A rejected legacy close must preserve all master close fields and version',
+      );
+    }
+    // A legacy project with no recorded operations does not need a new package.
+    const emptyLegacy = legacyCloseValues(
+      'hub-legacy-close-empty',
+      'QA-HUB-LEGACY-EMPTY',
+      'QA empty legacy project',
+    );
+    await submit('updateProjectAction', {
+      ...emptyLegacy,
+      updatedAt: await version('Project', emptyLegacy.id),
+    });
+    assert.equal((await closeState(emptyLegacy.id)).status, 'CLOSED');
+    await submit('updateProjectAction', {
+      ...emptyLegacy,
+      name: 'QA empty legacy project edited after close',
+      updatedAt: await version('Project', emptyLegacy.id),
+    });
+    assert.equal(
+      (await closeState(emptyLegacy.id)).name,
+      'QA empty legacy project edited after close',
+      'A closed empty legacy project can still be edited with valid close fields',
+    );
+    await db.query(
+      `UPDATE "ActionItem" SET status='RESOLVED' WHERE id='hub-legacy-close-action-row'`,
+    );
+    await submit('updateProjectAction', {
+      ...legacyCloseValues(
+        'hub-legacy-close-action',
+        'QA-HUB-LEGACY-ACTION',
+        'QA legacy action close guard',
+      ),
+      updatedAt: await version('Project', 'hub-legacy-close-action'),
+    });
+    assert.equal(
+      (await closeState('hub-legacy-close-action')).status,
+      'CLOSED',
+      'Resolving a legacy action permits closure without creating packages',
+    );
     await db.query(
       `UPDATE "Project" SET "timePlanActive"=false WHERE id='hub-project'`,
     );
@@ -762,7 +852,7 @@ export async function smokeProjectHub({
       0,
     );
     console.log(
-      'PASS project hub sites/packages, scoped tabs, phase quantities/partial receipts, Time Plan rollup, safe retry, legacy preservation, cross-project guards, Viewer isolation and revocation',
+      'PASS project hub sites/packages, scoped tabs, phase quantities/partial receipts, Time Plan rollup, safe retry, legacy preservation and close guards, cross-project guards, Viewer isolation and revocation',
     );
   } finally {
     await db.end();

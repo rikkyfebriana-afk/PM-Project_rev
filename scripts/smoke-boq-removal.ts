@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import pg from 'pg';
 
@@ -10,11 +10,19 @@ type Harness = {
     boqId: string;
     expectedApprovedBoqId: string | null;
   }) => Promise<string>;
+  post: (
+    path: string,
+    body: FormData,
+    values: Record<string, string>,
+  ) => Promise<{ status: number; text: string }>;
+  actionStateForm: (name: string, file: string) => Promise<FormData>;
 };
 export async function smokeBoqRemoval({
   request,
   login,
   approveViaHttp,
+  post,
+  actionStateForm,
 }: Harness) {
   const db = new pg.Client({
     connectionString:
@@ -67,6 +75,167 @@ export async function smokeBoqRemoval({
       )
     ).rows[0];
   try {
+    // Approval must apply the same procurement guard to ordinary revisions as
+    // to the dedicated removal action, without relying on a removal audit row.
+    await db.query(`
+      INSERT INTO "Project" (id,code,name,"budgetValue","actualCost","costOpeningBalance","updatedAt")
+      VALUES ('omit-project','OMIT-QA','Revision omission guard',1010,25,25,now());
+      INSERT INTO "Boq" (id,"projectId",version,"updatedAt") VALUES ('omit-approved','omit-project',1,now());
+      INSERT INTO "BoqItem" (id,"boqId","itemNo","itemCode","itemType",description,unit,quantity,"unitPrice","lineTotal")
+      VALUES ('omit-material-item','omit-approved','1','OMIT-SKU','MATERIAL','Consumed material','PCS',10,100,1000),
+             ('omit-service-item','omit-approved','2',NULL,'SERVICE','Installation','LOT',1,10,10);
+      UPDATE "Boq" SET status='APPROVED',"approvedAt"=now(),"approvedById"='smoke-admin' WHERE id='omit-approved';
+      INSERT INTO "Material" (id,"projectId","boqItemId",code,"normalizedCode",description,unit,"requiredQty","updatedAt")
+      VALUES ('omit-material','omit-project','omit-material-item','OMIT-SKU','OMIT-SKU','Consumed material','PCS',10,now());
+      INSERT INTO "ProjectPackage" (id,"projectId",code,name,unit,quantity,"requiredPhases","updatedAt")
+      VALUES ('omit-order','omit-project','OMIT-ORDER','Order for refreshed revisions','UNIT',1,ARRAY['PRODUCTION'],now());
+    `);
+    const latestOmission = async () =>
+      (
+        await db.query(
+          `SELECT id,version,status FROM "Boq" WHERE "projectId"='omit-project' ORDER BY version DESC LIMIT 1`,
+        )
+      ).rows[0];
+    const omissionSnapshot = async () =>
+      (
+        await db.query(`
+          SELECT p."budgetValue"::text,p."actualCost"::text,p."updatedAt",
+            b.id AS "approvedId",b.status AS "approvedStatus",b."approvedAt",b."approvedById",
+            m."boqItemId",m."isActive",m."requiredQty"::text,m."orderedQty"::text,
+            m."receivedQty"::text,m."installedQty"::text,m."warehouseIssuedQty"::text,m.status,
+            (SELECT count(*)::text FROM "AuditLog" WHERE "projectId"=p.id AND action='BOQ_APPROVED') AS "approvalAudits"
+          FROM "Project" p JOIN "Boq" b ON b.id='omit-approved'
+          JOIN "Material" m ON m.id='omit-material' WHERE p.id='omit-project'
+        `)
+      ).rows[0];
+    await login('smoke-pm');
+    for (const source of ['manual', 'import', 'refresh'] as const) {
+      for (const [field, ordered, received, installed, issued] of [
+        ['ordered', 1, 0, 0, 0],
+        ['received', 0, 1, 0, 0],
+        ['installed', 0, 1, 1, 0],
+        ['warehouse-issued', 0, 1, 0, 1],
+      ] as const) {
+        await db.query(
+          `UPDATE "Material" SET "orderedQty"=$1,"receivedQty"=$2,"installedQty"=$3,"warehouseIssuedQty"=$4 WHERE id='omit-material'`,
+          [ordered, received, installed, issued],
+        );
+        const latest = await latestOmission();
+        const description = `Omission regression ${source} ${field}`;
+        if (source !== 'import') {
+          const result = await post(
+            '/boq',
+            await actionStateForm('saveManualBoq', 'app/actions/boq-manual.ts'),
+            {
+              projectId: 'omit-project',
+              expectedVersion: String(latest.version),
+              manualRows: JSON.stringify([
+                {
+                  itemNo: '2',
+                  itemCode: null,
+                  itemType: 'SERVICE',
+                  description,
+                  unit: 'LOT',
+                  quantity: '1',
+                  unitPrice: '10',
+                  ...(source === 'refresh'
+                    ? {
+                        quantityBasis: 'PER_ORDER_UNIT',
+                        orderAllocations: [
+                          { packageId: 'omit-order', quantityPerUnit: '1' },
+                        ],
+                      }
+                    : {}),
+                },
+              ]),
+              confirm: 'yes',
+            },
+          );
+          assert.equal(result.status, 200);
+          assert.ok(result.text.includes('tersimpan sebagai Draft'));
+          if (source === 'refresh') {
+            await db.query(
+              `UPDATE "ProjectPackage" SET quantity=quantity+1 WHERE id='omit-order'`,
+            );
+            const staleDraft = await latestOmission();
+            const refreshed = await post(
+              '/boq',
+              await actionStateForm(
+                'refreshOrderBoqRevision',
+                'app/actions/boq-order-revision.ts',
+              ),
+              {
+                projectId: 'omit-project',
+                boqId: staleDraft.id,
+                expectedVersion: String(staleDraft.version),
+                confirm: 'yes',
+              },
+            );
+            assert.equal(refreshed.status, 200);
+            assert.ok(refreshed.text.includes('Draft revisi kebutuhan'));
+          }
+        } else {
+          // Import storage is intentionally disconnected in this local harness.
+          // Seed the exact imported draft/document/audit shape, then exercise the
+          // real approval boundary without contacting external storage.
+          const id = `omit-import-${field}`;
+          await db.query(
+            `UPDATE "Boq" SET status='SUPERSEDED' WHERE "projectId"='omit-project' AND status='DRAFT'`,
+          );
+          await db.query(
+            `INSERT INTO "Document" (id,"projectId","uploadedById",category,status,"originalName",bucket,"objectKey","mimeType","sizeBytes")
+             VALUES ($1,'omit-project','smoke-pm','BOQ','READY','Omission.xlsx','local-fixture',$1,'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',100);`,
+            [`${id}-document`],
+          );
+          await db.query(
+            `INSERT INTO "Boq" (id,"projectId",version,"sourceHash","sourceDocumentId","sourceFileName","sourceSheetName","updatedAt")
+             VALUES ($1,'omit-project',$2,$3,$4,'Omission.xlsx','BoQ Import',now())`,
+            [id, latest.version + 1, createHash('sha256').update(id).digest('hex'), `${id}-document`],
+          );
+          await db.query(
+            `INSERT INTO "BoqItem" (id,"boqId","itemNo","itemType",description,unit,quantity,"unitPrice","lineTotal")
+             VALUES ($1,$2,'2','SERVICE',$3,'LOT',1,10,10)`,
+            [`${id}-item`, id, description],
+          );
+          await db.query(
+            `INSERT INTO "AuditLog" (id,"userId","projectId",action,"entityType","entityId")
+             VALUES ($1,'smoke-pm','omit-project','BOQ_IMPORTED','Boq',$2)`,
+            [`${id}-audit`, id],
+          );
+        }
+        const draft = await latestOmission();
+        const before = await omissionSnapshot();
+        const rejected = await approveViaHttp({
+          boqId: draft.id,
+          expectedApprovedBoqId: 'omit-approved',
+        });
+        assert.ok(
+          rejected.includes('rekonsiliasi'),
+          `${source} revision must protect ${field} material`,
+        );
+        assert.deepEqual(
+          await omissionSnapshot(),
+          before,
+          'Rejected approval must preserve the approved baseline, budget, actual cost and material supply',
+        );
+        assert.equal((await latestOmission()).status, 'DRAFT');
+      }
+    }
+    await db.query(
+      `UPDATE "Material" SET "orderedQty"=0,"receivedQty"=0,"installedQty"=0,"warehouseIssuedQty"=0 WHERE id='omit-material'`,
+    );
+    await approveViaHttp({
+      boqId: (await latestOmission()).id,
+      expectedApprovedBoqId: 'omit-approved',
+    });
+    assert.equal(
+      (await latestOmission()).status,
+      'APPROVED',
+      'An omission can be approved after supply is reconciled',
+    );
+    assert.equal((await omissionSnapshot()).budgetValue, '50.00');
+    assert.equal((await omissionSnapshot()).isActive, false);
+
     await db.query(
       `INSERT INTO "Project" (id,code,name,"budgetValue","updatedAt") VALUES ('remove-project','REMOVE-QA','QA BoQ removal project',120,now())`,
     );
@@ -320,7 +489,7 @@ export async function smokeBoqRemoval({
       'Corrections do not reopen a completed project',
     );
     console.log(
-      'PASS BoQ removal: PM/Admin, Viewer denial, reason/confirmation, stale inputs, procurement guard, retry safety, immutable history, approval race, exact budgets and last-item correction',
+      'PASS BoQ removal: PM/Admin, Viewer denial, manual/import/refresh omission supply guards, unchanged baseline on rejection, reason/confirmation, stale inputs, retry safety, immutable history, approval race, exact budgets and last-item correction',
     );
   } finally {
     await db.end();

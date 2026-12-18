@@ -39,38 +39,47 @@ export async function loginAction(
     parsed.data.password,
     user?.passwordHash ?? DUMMY_PASSWORD_HASH,
   );
-  const now = new Date();
-
-  if (
-    !user ||
-    !user.isActive ||
-    (user.lockedUntil && user.lockedUntil > now) ||
-    !passwordMatches
-  ) {
+  if (!user) return { error: 'Username atau password tidak valid.' };
+  const authenticated = await prisma.$transaction(async (tx) => {
+    // Password verification can overlap across requests. Count failures
+    // against the locked row rather than the earlier account snapshot.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
+    const current = await tx.user.findUnique({
+      where: { id: user.id },
+      select: {
+        isActive: true,
+        passwordHash: true,
+        failedLoginCount: true,
+        lockedUntil: true,
+      },
+    });
     if (
-      user &&
-      user.isActive &&
-      (!user.lockedUntil || user.lockedUntil <= now)
-    ) {
-      const failedLoginCount = user.failedLoginCount + 1;
-      await prisma.user.update({
+      !current?.isActive ||
+      current.passwordHash !== user.passwordHash ||
+      (current.lockedUntil && current.lockedUntil > new Date())
+    )
+      return false;
+    if (passwordMatches) {
+      await tx.user.update({
         where: { id: user.id },
-        data: {
-          failedLoginCount,
-          lockedUntil:
-            failedLoginCount >= 5
-              ? new Date(Date.now() + 15 * 60 * 1000)
-              : null,
-        },
+        data: { failedLoginCount: 0, lockedUntil: null },
       });
+      return true;
     }
+    const failedLoginCount = current.failedLoginCount + 1;
+    await tx.user.update({
+      where: { id: user.id },
+      data: {
+        failedLoginCount,
+        lockedUntil:
+          failedLoginCount >= 5 ? new Date(Date.now() + 15 * 60 * 1000) : null,
+      },
+    });
+    return false;
+  });
+  if (!authenticated) {
     return { error: 'Username atau password tidak valid.' };
   }
-
-  await prisma.user.update({
-    where: { id: user.id },
-    data: { failedLoginCount: 0, lockedUntil: null },
-  });
   await createSession(user.id);
   redirect('/dashboard');
 }
