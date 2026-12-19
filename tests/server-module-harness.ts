@@ -25,6 +25,7 @@ export function loadServerModule<T>(
       return dependencies[name];
     },
     Date,
+    process: { env: {} },
     console,
   });
   return compiledModule.exports as T;
