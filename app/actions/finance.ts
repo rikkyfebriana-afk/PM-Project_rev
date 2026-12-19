@@ -38,8 +38,21 @@ export async function saveCost(
         where: { requestId: parsed.data.requestId },
       });
       if (duplicate) {
-        if (duplicate.projectId !== p.id)
-          throw new Error('Referensi permintaan tidak valid.');
+        if (
+          duplicate.projectId !== p.id ||
+          !duplicate.amount.eq(parsed.data.amount) ||
+          duplicate.category !== parsed.data.category ||
+          duplicate.description !== parsed.data.description ||
+          duplicate.referenceNo !== parsed.data.referenceNo ||
+          duplicate.spentAt.toISOString().slice(0, 10) !== parsed.data.spentAt
+        )
+          throw new Error(
+            'Referensi permintaan sudah dipakai untuk biaya berbeda. Muat ulang formulir.',
+          );
+        if (duplicate.voidedAt)
+          throw new Error(
+            'Biaya pada permintaan ini sudah dibatalkan. Muat ulang formulir untuk mencatat biaya baru.',
+          );
         return;
       }
       const amount = new Prisma.Decimal(parsed.data.amount);
@@ -92,7 +105,10 @@ export async function voidCost(
 ): Promise<MutationState> {
   const user = await getCurrentUser();
   if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
-    return { status: 'error', message: 'Pembatalan biaya hanya untuk Admin atau Project Manager.' };
+    return {
+      status: 'error',
+      message: 'Pembatalan biaya hanya untuk Admin atau Project Manager.',
+    };
   const parsed = z
     .object({
       id: z.string().min(1).max(128),
@@ -164,7 +180,8 @@ export async function saveBudget(
   if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
     return {
       status: 'error',
-      message: 'Perubahan baseline finance hanya untuk Admin atau Project Manager.',
+      message:
+        'Perubahan baseline finance hanya untuk Admin atau Project Manager.',
     };
   const parsed = budgetSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success)

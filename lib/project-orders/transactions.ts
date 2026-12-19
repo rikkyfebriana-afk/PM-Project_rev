@@ -122,6 +122,20 @@ export async function saveProjectOrderTransaction(
         throw new ProjectOrderError(
           'Site harus berasal dari proyek yang sama.',
         );
+      const scopeChanged =
+        !current ||
+        !current.quantity.eq(fields.quantity) ||
+        current.unit !== fields.unit;
+      if (
+        project.status === 'CLOSED' &&
+        scopeChanged &&
+        (await tx.milestone.count({
+          where: { projectId: project.id, packageId: { not: null } },
+        })) > 0
+      )
+        throw new ProjectOrderError(
+          'Buka kembali proyek sebelum mengubah jumlah/satuan atau menambah pesanan yang terkait pekerjaan operasional.',
+        );
       const references = current
         ? await referencedOrderIds(tx, project.id)
         : new Set<string>();

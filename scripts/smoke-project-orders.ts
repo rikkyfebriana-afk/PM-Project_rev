@@ -186,6 +186,75 @@ export async function smokeProjectOrders({
         closedBefore[key],
         `Closed metadata preserves ${key}`,
       );
+    // Closed legacy metadata remains editable, while completed operational scope
+    // must be reopened before a new order or quantity/unit change is introduced.
+    await db.query(`INSERT INTO "Project" (id,code,name,status,phase,"progressPct","actualFinish","updatedAt") VALUES ('qty-closed-ops','QTY-CLOSED-OPS','Closed operational quantity','CLOSED','CLOSED',100,'2026-12-15',now());
+      INSERT INTO "ProjectPackage" (id,"projectId",code,name,unit,quantity,"requiredPhases","updatedAt") VALUES ('qty-closed-pack','qty-closed-ops','QTY-COMPLETE','Completed production order','UNIT',1,ARRAY['PRODUCTION'],now());
+      INSERT INTO "Milestone" (id,"projectId","packageId",title,phase,"plannedDate",status,"targetQty","actualQty","acceptedQty","actualStart","actualFinish","progressPct","completedAt",details,"updatedAt") VALUES ('qty-closed-batch','qty-closed-ops','qty-closed-pack','Completed quantity batch','PRODUCTION','2026-12-15','COMPLETED',1,1,0,'2026-12-14','2026-12-15',100,'2026-12-15','{}'::jsonb,now());`);
+    const closedOperationalValues = async () => ({
+      projectId: 'qty-closed-ops',
+      projectUpdatedAt: (await project('qty-closed-ops')).version,
+      id: 'qty-closed-pack',
+      updatedAt: String(
+        (
+          await db.query(
+            `SELECT to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS version FROM "ProjectPackage" WHERE id='qty-closed-pack'`,
+          )
+        ).rows[0].version,
+      ),
+      code: 'QTY-COMPLETE',
+      name: 'Completed production order',
+      quantity: '1',
+      unit: 'UNIT',
+      siteId: '',
+    });
+    const closedOperationalSnapshot = async () =>
+      (
+        await db.query(`SELECT p.status,p.phase,p."progressPct"::text AS progress,p."updatedAt",pack.quantity::text AS quantity,pack.unit,pack."updatedAt" AS "packageUpdatedAt",
+          (SELECT count(*)::text FROM "ProjectPackage" WHERE "projectId"=p.id) AS packages,
+          (SELECT count(*)::text FROM "AuditLog" WHERE "projectId"=p.id) AS audits
+          FROM "Project" p JOIN "ProjectPackage" pack ON pack."projectId"=p.id WHERE p.id='qty-closed-ops' AND pack.id='qty-closed-pack'`)
+      ).rows[0];
+    const closedOperationalBefore = await closedOperationalSnapshot();
+    for (const changes of [
+      { quantity: '2' },
+      { unit: 'SET' },
+      { id: '', updatedAt: '', code: 'QTY-CLOSED-NEW' },
+    ]) {
+      assert.ok(
+        (
+          await orderAction({
+            ...(await closedOperationalValues()),
+            ...changes,
+          })
+        ).text.includes('Buka kembali proyek'),
+      );
+      assert.deepEqual(
+        await closedOperationalSnapshot(),
+        closedOperationalBefore,
+        'Rejected Closed scope changes preserve project, package and audit state',
+      );
+    }
+    const closedCorrection = {
+      ...(await closedOperationalValues()),
+      name: 'Corrected completed production order',
+    };
+    assert.ok(
+      (await orderAction(closedCorrection)).text.includes(
+        'Rincian pesanan tersimpan',
+      ),
+    );
+    assert.ok(
+      (await orderAction(closedCorrection)).text.includes(
+        'tidak dibuat dua kali',
+      ),
+    );
+    const correctedSnapshot = await closedOperationalSnapshot();
+    assert.equal(correctedSnapshot.quantity, '1.0000');
+    assert.equal(correctedSnapshot.unit, 'UNIT');
+    assert.equal(correctedSnapshot.status, 'CLOSED');
+    assert.equal(correctedSnapshot.packages, '1');
+    assert.equal(correctedSnapshot.audits, '1');
     const stale = await editValues('QTY-EMS', '6');
     assert.ok(
       (await orderAction(await editValues('QTY-PANEL', '2.5'))).text.includes(
@@ -396,7 +465,7 @@ export async function smokeProjectOrders({
       ),
     );
     console.log(
-      'PASS project orders: Admin/PM metadata, Closed state preservation, exact multi-order BoQ totals, stale approval denial, reviewed revisions/retry, immutable baseline/budget/stock until approval, correction metadata, same-SKU material reconciliation, unit/allocated-quantity guards and Viewer isolation',
+      'PASS project orders: Admin/PM metadata, Closed legacy preservation and operational scope guards, exact multi-order BoQ totals, stale approval denial, reviewed revisions/retry, immutable baseline/budget/stock until approval, correction metadata, same-SKU material reconciliation, unit/allocated-quantity guards and Viewer isolation',
     );
   } finally {
     await db.end();

@@ -165,7 +165,10 @@ export function MaterialOrderForm({
             </>
           )}
           {mode === 'create' && (
-            <input type="hidden" name="requestId" value={requestId} />
+            <>
+              <input type="hidden" name="requestId" value={requestId} />
+              <input type="hidden" name="expectedUnit" value={unit} />
+            </>
           )}
           {mode === 'receive' && (
             <>

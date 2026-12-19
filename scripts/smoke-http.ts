@@ -384,6 +384,21 @@ try {
   assert.ok(
     (await post('/finance', finance, cost)).text.includes('Biaya dicatat'),
   );
+  for (const change of [
+    { amount: '5000.50' },
+    { category: 'LABOR' },
+    { description: 'Changed cost on old request' },
+    { referenceNo: 'QA-OTHER-INVOICE' },
+    { spentAt: '2026-09-21' },
+  ]) {
+    assert.ok(
+      (await post('/finance', finance, { ...cost, ...change })).text.includes('biaya berbeda'),
+      'A reused cost request must reject altered payloads',
+    );
+  }
+  assert.ok(
+    (await post('/finance', finance, cost)).text.includes('Biaya dicatat'),
+  );
   const ledger = await (
     await request('/api/reports?type=costs&format=xlsx&projectId=smoke-p1')
   ).arrayBuffer();
@@ -419,6 +434,11 @@ try {
     10000,
     'Voiding must restore opening balance',
   );
+  assert.ok(
+    (await post('/finance', finance, cost)).text.includes('sudah dibatalkan'),
+    'An old cost request must not claim that a voided cost was posted again',
+  );
+  assert.equal(await actualCost(), 10000);
   console.log('PASS cost posting, idempotent retry, ledger export and void');
   for (const format of ['pdf', 'xlsx']) {
     const response = await request(

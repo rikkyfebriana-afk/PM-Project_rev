@@ -133,6 +133,10 @@ export async function createMaterialOrderTransaction(
         )
       )
         return { duplicate: true };
+      if (input.expectedUnit !== stock.unit)
+        throw new MaterialOrderError(
+          'Satuan material gudang berubah sejak form order dibuka. Muat ulang halaman lalu periksa jumlah dan satuan sebelum membuat draft.',
+        );
       if (stock.quantity.gt(stock.minQty))
         throw new MaterialOrderError(
           'Stok material sudah di atas batas minimum. Muat ulang daftar kebutuhan order.',

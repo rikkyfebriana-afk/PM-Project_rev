@@ -38,10 +38,15 @@ const draftFields = {
   expectedArrival,
   notes: text(1000),
 };
+const expectedUnit = z
+  .string()
+  .transform(normalizeWarehouseToken)
+  .pipe(z.string().min(1).max(32));
 export const materialOrderCreateSchema = z.object({
   ...draftFields,
   requestId: z.string().uuid(),
   warehouseItemId: id,
+  expectedUnit,
 });
 export const materialOrderVersionSchema = z.object({
   id,
@@ -55,10 +60,7 @@ export const materialOrderCancelSchema = materialOrderVersionSchema.extend({
 export const materialOrderReceiptSchema = z.object({
   requestId: z.string().uuid(),
   orderId: id,
-  expectedUnit: z
-    .string()
-    .transform(normalizeWarehouseToken)
-    .pipe(z.string().min(1).max(32)),
+  expectedUnit,
   quantity,
   referenceNo: z.string().trim().min(1, 'Isi nomor bukti penerimaan.').max(100),
   recipient: z.string().trim().min(1, 'Isi nama penerima.').max(120),

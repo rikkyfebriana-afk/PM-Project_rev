@@ -58,7 +58,7 @@ export async function smokeMaterialOrders({
   try {
     await login('smoke-pm');
     await db.query(
-      `INSERT INTO "WarehouseItem" (id,code,"normalizedCode",description,unit,"minQty",quantity,"updatedAt") VALUES ('order-stock','QA-RESTOCK','QA-RESTOCK','QA restock material','PCS',5,0,now()),('order-healthy','QA-HEALTHY','QA-HEALTHY','QA healthy stock','PCS',2,10,now())`,
+      `INSERT INTO "WarehouseItem" (id,code,"normalizedCode",description,unit,"minQty",quantity,"updatedAt") VALUES ('order-stock','QA-RESTOCK','QA-RESTOCK','QA restock material','PCS',5,0,now()),('order-healthy','QA-HEALTHY','QA-HEALTHY','QA healthy stock','PCS',2,10,now()),('order-stale-unit','QA-ORDER-UNIT','QA-ORDER-UNIT','QA stale order unit','M',5,0,now())`,
     );
     const page = await (await request('/materials')).text();
     assert.ok(
@@ -71,12 +71,95 @@ export async function smokeMaterialOrders({
     const draft = {
       requestId: randomUUID(),
       warehouseItemId: 'order-stock',
+      expectedUnit: 'PCS',
       quantity: '8.5',
       supplier: 'QA Supplier',
       referenceNo: 'QA-ORDER-1',
       expectedArrival: '2026-01-01',
       notes: 'Synthetic order acceptance fixture',
     };
+    const staleUnitDraft = {
+      ...draft,
+      requestId: randomUUID(),
+      warehouseItemId: 'order-stale-unit',
+      expectedUnit: 'M',
+    };
+    const staleCreateForm = await action('createMaterialOrder');
+    const editUnit = async (unit: string) => {
+      const item = (
+        await db.query(
+          `SELECT to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS version FROM "WarehouseItem" WHERE id='order-stale-unit'`,
+        )
+      ).rows[0];
+      await post(
+        '/warehouse',
+        await actionStateForm('updateWarehouseItem', 'app/actions/warehouse.ts'),
+        {
+          id: 'order-stale-unit',
+          updatedAt: String(item.version),
+          code: 'QA-ORDER-UNIT',
+          description: 'QA stale order unit',
+          unit,
+          minQty: '5',
+        },
+      );
+      assert.equal(
+        (
+          await db.query(
+            `SELECT unit FROM "WarehouseItem" WHERE id='order-stale-unit'`,
+          )
+        ).rows[0].unit,
+        unit,
+      );
+    };
+    await editUnit('PCS');
+    const rejectedUnit = await post('/materials', staleCreateForm, staleUnitDraft);
+    assert.ok(rejectedUnit.text.includes('Satuan material gudang berubah'));
+    const missingUnit: Record<string, string> = { ...staleUnitDraft };
+    delete missingUnit.expectedUnit;
+    staleCreateForm.delete('expectedUnit');
+    await post('/materials', staleCreateForm, missingUnit);
+    assert.equal(
+      Number(
+        (
+          await db.query(
+            `SELECT count(*) FROM "MaterialOrder" WHERE "warehouseItemId"='order-stale-unit'`,
+          )
+        ).rows[0].count,
+      ),
+      0,
+      'Stale or missing create units must not reserve a draft or reinterpret its quantity',
+    );
+    const freshUnitDraft = { ...staleUnitDraft, expectedUnit: 'PCS' };
+    await post('/materials', await action('createMaterialOrder'), freshUnitDraft);
+    const unitOrder = (
+      await db.query(
+        `SELECT id,unit,quantity::text AS quantity,to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS version FROM "MaterialOrder" WHERE "requestId"=$1`,
+        [staleUnitDraft.requestId],
+      )
+    ).rows[0];
+    assert.ok(unitOrder);
+    assert.equal(unitOrder.unit, 'PCS');
+    assert.equal(unitOrder.quantity, '8.5000');
+    await submit('cancelMaterialOrder', {
+      id: String(unitOrder.id),
+      updatedAt: String(unitOrder.version),
+      reason: 'Completed stale-unit acceptance case',
+    });
+    await editUnit('M');
+    const exactRetry = await post('/materials', staleCreateForm, freshUnitDraft);
+    assert.ok(exactRetry.text.includes('Draft pesanan sudah tercatat'));
+    assert.equal(
+      Number(
+        (
+          await db.query(
+            `SELECT count(*) FROM "MaterialOrder" WHERE "warehouseItemId"='order-stale-unit'`,
+          )
+        ).rows[0].count,
+      ),
+      1,
+      'An exact create retry still acknowledges a cancelled order after a later unit edit',
+    );
     await submit('createMaterialOrder', {
       ...draft,
       warehouseItemId: 'order-healthy',
@@ -287,7 +370,7 @@ export async function smokeMaterialOrders({
       (await (await request('/dashboard')).text()).includes('Restock Gudang'),
     );
     console.log(
-      'PASS order restock/lifecycle, PM/Admin, Viewer isolation, version/unit guards, partial/excess/concurrent receipts, idempotency and cancellation',
+      'PASS order restock/lifecycle, PM/Admin, Viewer isolation, stale create-unit and exact-retry guards, version/unit guards, partial/excess/concurrent receipts, idempotency and cancellation',
     );
   } finally {
     await db.end();

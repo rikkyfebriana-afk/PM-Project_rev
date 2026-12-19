@@ -10,6 +10,7 @@ import {
 const draft = () => ({
   requestId: randomUUID(),
   warehouseItemId: 'stock',
+  expectedUnit: 'PCS',
   quantity: '2.2500',
   supplier: 'Supplier',
   referenceNo: 'ORDER-1',
@@ -18,6 +19,19 @@ const draft = () => ({
 });
 test('material order quantity and dates use exact, bounded input', () => {
   assert.equal(materialOrderCreateSchema.parse(draft()).quantity, '2.2500');
+  assert.equal(
+    materialOrderCreateSchema.parse({ ...draft(), expectedUnit: '  ｍ  ' })
+      .expectedUnit,
+    'M',
+  );
+  const withoutUnit: Record<string, string> = draft();
+  delete withoutUnit.expectedUnit;
+  assert.equal(materialOrderCreateSchema.safeParse(withoutUnit).success, false);
+  for (const expectedUnit of ['', ' ', 'X'.repeat(33)])
+    assert.equal(
+      materialOrderCreateSchema.safeParse({ ...draft(), expectedUnit }).success,
+      false,
+    );
   for (const quantity of [
     '0',
     '-1',
