@@ -2,6 +2,7 @@
 import { useActionState, useState } from 'react';
 import { saveCost, saveBudget, voidCost } from '@/app/actions/finance';
 import type { FinanceData } from '@/lib/finance/queries';
+import { projectForecastMargin, type ForecastSource } from '@/lib/finance/forecast';
 import {
   financePoGroup,
   financePoGroups,
@@ -24,6 +25,10 @@ const money = (v: string) =>
     currency: 'IDR',
     maximumFractionDigits: 0,
   }).format(Number(v));
+function forecastMargin(project: ForecastSource) {
+  const margin = projectForecastMargin(project);
+  return margin === null ? 'Belum lengkap' : `${margin.toFixed(1)}%`;
+}
 function CostForm({ data }: { data: FinanceData }) {
   const [state, action, pending] = useActionState(saveCost, idleState);
   return (
@@ -289,12 +294,7 @@ export function FinanceWorkspace({ data }: { data: FinanceData }) {
             <p className="mt-4 text-sm">
               Forecast GM:{' '}
               <strong>
-                {Number(p.poValue)
-                  ? (
-                      (1 - Number(p.forecastCost) / Number(p.poValue)) *
-                      100
-                    ).toFixed(1) + '%'
-                  : '—'}
+                {forecastMargin(p)}
               </strong>
             </p>
             {Number(p.forecastCost) < Number(p.actualCost) && (

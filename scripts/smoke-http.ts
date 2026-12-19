@@ -175,6 +175,12 @@ try {
   assert.equal((await request('/warehouse')).status, 307);
   const home = await login('smoke-admin');
   assert.ok(home.includes('QA-001') && home.includes('QA-002'));
+  assert.ok(home.includes('Belum lengkap'), 'Unconfirmed POs must not produce a forecast GM on the dashboard');
+  for (const path of ['/finance', '/projects']) {
+    const response = await request(path);
+    assert.equal(response.status, 200);
+    assert.ok((await response.text()).includes('Belum lengkap'), `${path} must retain unknown forecast GM`);
+  }
   console.log('PASS login and administrator portfolio scope');
   const membership=await form('/settings','projectIds');
   membership.append('projectIds','smoke-p1');
@@ -216,20 +222,35 @@ try {
   const newDaily=await form(teamPath,'targetQty',f=>!f.get('id'));
   assert.ok((await post(teamPath,newDaily,dailyValues)).text.includes('Target harian tersimpan'));
   assert.ok((await post(teamPath,newDaily,dailyValues)).text.includes('Tidak dibuat aktivitas ganda'));
+  for (const changes of [
+    { projectId: 'smoke-p2' }, { projectId: '' },
+    { title: 'QA altered retry title' }, { pic: 'Another PIC' },
+    { scheduledDate: '2026-10-06' }, { targetQty: '18' },
+    { actualQty: '13' }, { unit: 'BOX' }, { priority: 'LOW' },
+    { status: 'BLOCKED', notes: 'Different blocked request' },
+    { notes: 'Different request note' },
+  ])
+    assert.ok(
+      (await post(teamPath,newDaily,{...dailyValues,...changes})).text.includes('target berbeda'),
+      'A create retry with different daily target data must not claim it was saved',
+    );
+  assert.ok((await post(teamPath,newDaily,{...dailyValues,targetQty:'17.0000',actualQty:'12.0000'})).text.includes('Tidak dibuat aktivitas ganda'));
   const editDaily=await form(teamPath,'targetQty',f=>!!f.get('id'));
   const dailyId=String(editDaily.get('id'));
   assert.ok((await post(teamPath,editDaily,{...dailyValues,scheduledDate:'2026-10-06'})).text.includes('Isi alasan perubahan jadwal'));
   assert.ok((await post(teamPath,editDaily,{...dailyValues,scheduledDate:'2026-10-06',rescheduleReason:'Material tiba besok'})).text.includes('Target harian tersimpan'));
+  assert.ok((await post(teamPath,newDaily,dailyValues)).text.includes('Tidak dibuat aktivitas ganda'),'The original create retry remains valid after rescheduling');
   assert.ok((await post(teamPath,editDaily,dailyValues)).text.includes('Aktivitas sudah berubah'));
   assert.ok((await (await request(teamPath)).text()).includes('Material tiba besok'));
   const dailyDone=await form(teamPath,'confirm',f=>f.get('id')===dailyId);
   assert.ok((await post(teamPath,dailyDone,{confirm:'yes'})).text.includes('Aktivitas selesai'));
+  assert.ok((await post(teamPath,newDaily,dailyValues)).text.includes('Tidak dibuat aktivitas ganda'),'The original create retry remains valid after realization and completion');
   const dailyReopen=await form(teamPath,'targetQty',f=>f.get('id')===dailyId);
   assert.ok((await post(teamPath,dailyReopen,{...dailyValues,status:'BLOCKED',notes:'Material belum tiba',scheduledDate:'2026-09-28',rescheduleReason:'Koreksi tanggal awal'})).text.includes('Target harian tersimpan'));
   const dailyReplay=await form(teamPath,'targetQty',f=>f.get('id')===dailyId);
   const generalDaily=await form(teamPath,'targetQty',f=>!f.get('id'));
   assert.ok((await post(teamPath,generalDaily,{...dailyValues,projectId:'',title:'QA internal private task'})).text.includes('Target harian tersimpan'));
-  console.log('PASS free-text PIC, exact daily targets, duplicate retry, completion, rescheduling audit, backlog and general activities');
+  console.log('PASS free-text PIC, exact daily targets, canonical and changed-payload retry guards, original retries after rescheduling/completion, rescheduling audit, backlog and general activities');
   const production = await form(
     '/production',
     'plannedDate',

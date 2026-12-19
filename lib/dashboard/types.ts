@@ -11,7 +11,7 @@ export type DashboardProject = {
   phase: string;
   finish: string;
   health: DashboardHealth;
-  gm: number;
+  gm: number | null;
 };
 
 export type DashboardData = {

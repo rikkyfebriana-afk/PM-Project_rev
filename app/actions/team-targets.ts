@@ -40,6 +40,62 @@ function snapshot(t: DailyTarget) {
     updatedAt: t.updatedAt.toISOString(),
   };
 }
+type TargetInput = z.infer<typeof dailyTargetSchema>;
+async function checkCreationReplay(
+  tx: Prisma.TransactionClient,
+  existing: DailyTarget,
+  input: TargetInput,
+) {
+  const audit = await tx.auditLog.findFirst({
+    where: {
+      entityType: 'DailyTarget',
+      entityId: existing.id,
+      action: 'DAILY_TARGET_CREATED',
+      userId: existing.createdById,
+      projectId: existing.projectId,
+    },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { metadata: true },
+  });
+  const record = z.record(z.string(), z.unknown());
+  const metadata = record.safeParse(audit?.metadata);
+  const saved = metadata.success
+    ? record.safeParse(metadata.data.after)
+    : null;
+  const after = saved?.success ? saved.data : null;
+  // Creation history is immutable, so the original request remains a valid
+  // retry after later realization, rescheduling, or descriptive corrections.
+  // Old records without usable history can only acknowledge their current data.
+  const original =
+    after &&
+    after.id === existing.id &&
+    after.requestId === existing.requestId &&
+    after.createdById === existing.createdById &&
+    after.projectId === existing.projectId
+      ? after
+      : snapshot(existing);
+  const parsed = dailyTargetSchema.safeParse({
+    ...original,
+    projectId: original.projectId ?? '',
+    rescheduleReason: '',
+  });
+  if (
+    !parsed.success ||
+    parsed.data.projectId !== input.projectId ||
+    parsed.data.title !== input.title ||
+    parsed.data.pic !== input.pic ||
+    parsed.data.scheduledDate !== input.scheduledDate ||
+    !new Prisma.Decimal(parsed.data.targetQty).eq(input.targetQty) ||
+    !new Prisma.Decimal(parsed.data.actualQty).eq(input.actualQty) ||
+    parsed.data.unit !== input.unit ||
+    parsed.data.priority !== input.priority ||
+    parsed.data.status !== input.status ||
+    parsed.data.notes !== input.notes
+  )
+    throw new Error(
+      'Nomor permintaan sudah dipakai untuk target berbeda. Muat ulang formulir.',
+    );
+}
 async function authorizeProject(
   tx: Prisma.TransactionClient,
   projectId: string | null,
@@ -134,6 +190,7 @@ export async function saveDailyTarget(
               throw new Error(
                 'Target dari permintaan ini sudah dihapus. Muat ulang sebelum membuat target baru.',
               );
+            await checkCreationReplay(tx, existing, parsed.data);
             return 'Permintaan ini sudah tersimpan. Tidak dibuat aktivitas ganda.';
           }
         }

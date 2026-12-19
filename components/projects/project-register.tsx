@@ -24,10 +24,10 @@ import {
   NativeSelectOption,
 } from '@/components/ui/native-select';
 import { buildCsv } from '@/lib/csv';
+import { projectForecastMargin } from '@/lib/finance/forecast';
 import {
   formatProjectDate,
   formatRupiahShort,
-  grossMargin,
   healthLabels,
   phaseLabels,
   statusLabels,
@@ -345,10 +345,7 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                 </thead>
                 <tbody className="divide-y divide-[#e9edef]">
                   {visibleProjects.map((project) => {
-                    const margin = grossMargin(
-                      project.poValue,
-                      project.forecastCost,
-                    );
+                    const margin = projectForecastMargin(project);
                     return (
                       <tr
                         key={project.id}
@@ -408,7 +405,7 @@ export function ProjectRegister({ data }: ProjectRegisterProps) {
                             {formatRupiahShort(project.poValue)}
                           </strong>
                           <small className="mt-1 block text-[9px] text-[#82909a]">
-                            GM {margin === null ? '—' : `${margin.toFixed(1)}%`}
+                            GM {margin === null ? 'Belum lengkap' : `${margin.toFixed(1)}%`}
                           </small>
                         </td>
                         <td className="px-4 py-4 text-[10px] font-medium text-[#526672]">

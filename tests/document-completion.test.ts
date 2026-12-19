@@ -24,15 +24,18 @@ function completionHarness(results: Array<unknown>) {
     objectKey: 'intent/file.pdf',
     mimeType: 'application/pdf',
     sizeBytes: 123n,
+    deletedAt: null as Date | null,
   };
   const audit: Array<unknown> = [];
   let infoCalls = 0,
     removeCalls = 0;
+  let projectActive = true;
+  let lockQueue = Promise.resolve();
+  const stateListeners: Array<{ status: string; resolve: () => void }> = [];
   const tx = {
     document: {
-      findFirst: async () => ({ ...document }),
-      update: async ({ data }: { data: { status: string } }) =>
-        Object.assign(document, data),
+      findFirst: async () =>
+        projectActive && !document.deletedAt ? { ...document } : null,
       updateMany: async ({
         where,
         data,
@@ -42,6 +45,8 @@ function completionHarness(results: Array<unknown>) {
       }) => {
         if (document.status !== where.status) return { count: 0 };
         Object.assign(document, data);
+        for (const listener of stateListeners)
+          if (listener.status === document.status) listener.resolve();
         return { count: 1 };
       },
     },
@@ -55,11 +60,37 @@ function completionHarness(results: Array<unknown>) {
   const prisma = {
     ...tx,
     $transaction: async (
-      operation:
-        | ((transaction: typeof tx) => Promise<unknown>)
-        | Array<Promise<unknown>>,
-    ) =>
-      typeof operation === 'function' ? operation(tx) : Promise.all(operation),
+      operation: (
+        transaction: typeof tx & {
+          $queryRaw: (
+            sql: TemplateStringsArray,
+          ) => Promise<Array<{ id: string }>>;
+        },
+      ) => Promise<unknown>,
+    ) => {
+      let unlock: (() => void) | undefined;
+      const client = {
+        ...tx,
+        async $queryRaw(sql: TemplateStringsArray) {
+          assert.match(sql.join(''), /FOR UPDATE/);
+          if (sql.join('').includes('FROM "Project"')) {
+            const previous = lockQueue;
+            lockQueue = new Promise<void>((resolve) => {
+              unlock = resolve;
+            });
+            await previous;
+            return projectActive ? [{ id: document.projectId }] : [];
+          }
+          assert.match(sql.join(''), /FROM "Document"/);
+          return [{ id: document.id }];
+        },
+      };
+      try {
+        return await operation(client);
+      } finally {
+        unlock?.();
+      }
+    },
   };
   const dependencies: Record<string, unknown> = {
     'next/server': {
@@ -85,7 +116,9 @@ function completionHarness(results: Array<unknown>) {
         storage: {
           from: () => ({
             info: async () => {
-              const result = results[infoCalls++];
+              const value = results[infoCalls++];
+              const result =
+                typeof value === 'function' ? await value() : value;
               if (result instanceof Error) throw result;
               return result;
             },
@@ -127,6 +160,15 @@ function completionHarness(results: Array<unknown>) {
       ),
     document,
     audit,
+    archiveProject: () => {
+      projectActive = false;
+    },
+    waitForStatus: (status: string) =>
+      document.status === status
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            stateListeners.push({ status, resolve });
+          }),
     counts: () => ({ infoCalls, removeCalls }),
   };
 }
@@ -182,4 +224,88 @@ test('verified storage metadata that conflicts with the upload intent is still r
   assert.deepEqual(h.counts(), { infoCalls: 1, removeCalls: 1 });
   assert.equal((await h.complete()).status, 409);
   assert.deepEqual(h.counts(), { infoCalls: 1, removeCalls: 1 });
+});
+
+test('two simultaneous valid completions both succeed while transitioning and auditing only once', async () => {
+  let bothChecking!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    bothChecking = resolve;
+  });
+  const h = completionHarness([
+    async () => {
+      await barrier;
+      return validInfo;
+    },
+    () => {
+      bothChecking();
+      return validInfo;
+    },
+  ]);
+  const responses = await Promise.all([h.complete(), h.complete()]);
+  assert.deepEqual(
+    responses.map((response) => response.status),
+    [200, 200],
+  );
+  for (const response of responses)
+    assert.deepEqual(await response.json(), {
+      document: { id: 'doc-1', status: 'READY' },
+    });
+  assert.equal(h.document.status, 'READY');
+  assert.equal(h.audit.length, 1);
+  assert.deepEqual(h.counts(), { infoCalls: 2, removeCalls: 0 });
+});
+
+test('late conflicting metadata cannot reject or delete a document another request already completed', async () => {
+  const h = completionHarness([
+    validInfo,
+    async () => {
+      await h.waitForStatus('READY');
+      return {
+        data: { size: 124, contentType: 'application/pdf' },
+        error: null,
+      };
+    },
+  ]);
+  const responses = await Promise.all([h.complete(), h.complete()]);
+  assert.deepEqual(
+    responses.map((response) => response.status),
+    [200, 200],
+  );
+  assert.equal(h.document.status, 'READY');
+  assert.equal(h.audit.length, 1);
+  assert.deepEqual(h.counts(), { infoCalls: 2, removeCalls: 0 });
+});
+
+test('a late valid metadata response cannot revive a rejected intent or duplicate its audit and cleanup', async () => {
+  const h = completionHarness([
+    { data: { size: 124, contentType: 'application/pdf' }, error: null },
+    async () => {
+      await h.waitForStatus('FAILED');
+      return validInfo;
+    },
+  ]);
+  const responses = await Promise.all([h.complete(), h.complete()]);
+  assert.deepEqual(
+    responses.map((response) => response.status),
+    [409, 409],
+  );
+  assert.equal(h.document.status, 'FAILED');
+  assert.equal(h.audit.length, 1);
+  assert.deepEqual(h.counts(), { infoCalls: 2, removeCalls: 1 });
+});
+
+test('archiving the project or deleting its document during verification blocks finalization', async () => {
+  for (const change of ['archive', 'delete']) {
+    const h = completionHarness([
+      () => {
+        if (change === 'archive') h.archiveProject();
+        else h.document.deletedAt = new Date();
+        return validInfo;
+      },
+    ]);
+    assert.equal((await h.complete()).status, 404);
+    assert.equal(h.document.status, 'PENDING');
+    assert.equal(h.audit.length, 0);
+    assert.deepEqual(h.counts(), { infoCalls: 1, removeCalls: 0 });
+  }
 });

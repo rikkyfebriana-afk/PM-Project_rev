@@ -9,6 +9,7 @@ import { dateOnlyInTimeZone } from '@/lib/business-date';
 import { prisma } from '@/lib/prisma';
 import { accessibleProjectWhere } from '@/lib/projects/access';
 import { exactPoMoney, summarizeFinancePo } from '@/lib/finance/po-summary';
+import { projectForecastMargin, summarizeForecast } from '@/lib/finance/forecast';
 import { getOverview } from './overview';
 import { buildMonthlyPo } from './po-monthly';
 
@@ -39,8 +40,9 @@ function cityFromAddress(address: string | null, fallback: string) {
   return address?.split(',')[0]?.trim() || fallback;
 }
 
-export async function getDashboardData(
+async function loadDashboardData(
   user: CurrentUser,
+  withSummary: boolean,
 ): Promise<DashboardData> {
   if(user.role==='VIEWER') throw new Error('Gunakan dashboard Viewer dengan proyeksi data terbatas.');
   if (isLocalDemoMode()) return demoDashboardData;
@@ -76,7 +78,7 @@ export async function getDashboardData(
   );
   const thirtyDays = new Date(today);
   thirtyDays.setUTCDate(thirtyDays.getUTCDate() + 30);
-  const milestones = projectIds.length
+  const milestones = withSummary && projectIds.length
     ? await prisma.milestone.findMany({
         where: {
           projectId: { in: projectIds },
@@ -100,9 +102,15 @@ export async function getDashboardData(
   const budget = sum('budgetValue');
   const actual = sum('actualCost');
   const forecast = sum('forecastCost');
-  const margin = poValue.isZero()
-    ? 0
-    : poValue.minus(forecast).dividedBy(poValue).times(100).toNumber();
+  const forecastSummary = summarizeForecast(
+    active.map((project) => ({
+      poValue: project.poValue.toFixed(2),
+      forecastCost: project.forecastCost.toFixed(2),
+      customerPoNumber: project.customerPoNumber,
+      customerPoStatus: project.customerPoStatus,
+    })),
+  );
+  const margin = forecastSummary.margin;
 
   const shortageMaterials = active.flatMap((project) =>
     project.materials
@@ -148,7 +156,7 @@ export async function getDashboardData(
 
   return {
     demoMode: false,
-    overview: await getOverview(user,today),
+    overview: withSummary ? await getOverview(user,today) : undefined,
     poSummary: summarizeFinancePo(projects.map(p=>({poValue:p.poValue.toFixed(2),customerPoNumber:p.customerPoNumber,customerPoStatus:p.customerPoStatus}))),
     categoryProjects: {
       active: active.map(p => p.code),
@@ -237,9 +245,9 @@ export async function getDashboardData(
       },
       {
         label: 'Margin',
-        value: `${margin.toFixed(1)}%`,
-        change: 'Forecast gross margin',
-        direction: margin >= 0 ? 'up' : 'down',
+        value: margin === null ? 'Belum lengkap' : `${margin.toFixed(1)}%`,
+        change: `Cakupan ${forecastSummary.coveredCount} dari ${forecastSummary.eligibleCount} PO aktif terkonfirmasi dengan forecast terisi`,
+        direction: margin === null ? 'flat' : margin >= 0 ? 'up' : 'down',
       },
     ],
     alerts: [
@@ -312,13 +320,12 @@ export async function getDashboardData(
               material.receivedQty.dividedBy(material.requiredQty),
             ).times(100),
           );
-        const gm = project.poValue.isZero()
-          ? 0
-          : project.poValue
-              .minus(project.forecastCost)
-              .dividedBy(project.poValue)
-              .times(100)
-              .toNumber();
+        const gm = projectForecastMargin({
+          poValue: project.poValue.toFixed(2),
+          forecastCost: project.forecastCost.toFixed(2),
+          customerPoNumber: project.customerPoNumber,
+          customerPoStatus: project.customerPoStatus,
+        });
         return {
           id: project.code,
           projectId: project.id,
@@ -348,4 +355,13 @@ export async function getDashboardData(
         };
       }),
   };
+}
+
+export async function getDashboardData(user: CurrentUser): Promise<DashboardData> {
+  return loadDashboardData(user, true);
+}
+
+export async function getDashboardSitesData(user: CurrentUser) {
+  const { demoMode, categoryProjects, projects } = await loadDashboardData(user, false);
+  return { demoMode, categoryProjects, projects };
 }

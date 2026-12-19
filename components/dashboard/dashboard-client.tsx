@@ -69,7 +69,8 @@ const focusClass =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700';
 const panelClass = 'min-w-0 rounded-xl border border-slate-200 bg-white';
 
-function formatPercent(value: number) {
+function formatPercent(value: number | null) {
+  if (value === null) return 'Belum lengkap';
   return `${Number.isInteger(value) ? value : value.toFixed(1)}%`;
 }
 
@@ -776,7 +777,7 @@ export function DashboardClient({ data }: { data: DashboardData }) {
                         <HealthBadge health={project.health} />
                       </td>
                       <td
-                        className={`whitespace-nowrap px-4 py-4 text-right font-mono text-xs font-semibold tabular-nums ${project.gm < 22 ? 'text-red-700' : 'text-slate-700'}`}
+                        className={`whitespace-nowrap px-4 py-4 text-right font-mono text-xs font-semibold tabular-nums ${project.gm !== null && project.gm < 22 ? 'text-red-700' : 'text-slate-700'}`}
                       >
                         {formatPercent(project.gm)}
                       </td>

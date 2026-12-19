@@ -26,15 +26,16 @@ export async function POST(
   }
 
   const { id } = await context.params;
-  const document = await prisma.document.findFirst({
-    where: {
-      id,
-      deletedAt: null,
-      ...(hasFullAccess(user.role) ? {} : { uploadedById: user.id }),
-      project: {
-        is: accessibleProjectWhere(user),
-      },
+  const documentWhere = {
+    id,
+    deletedAt: null,
+    ...(hasFullAccess(user.role) ? {} : { uploadedById: user.id }),
+    project: {
+      is: accessibleProjectWhere(user),
     },
+  };
+  const document = await prisma.document.findFirst({
+    where: documentWhere,
     select: {
       id: true,
       projectId: true,
@@ -99,34 +100,30 @@ export async function POST(
     storedSize === document.sizeBytes &&
     fileInfo.contentType === document.mimeType;
 
-  if (!matchesIntent) {
-    if (fileInfo)
-      await supabase.storage.from(document.bucket).remove([document.objectKey]);
-    await prisma.$transaction([
-      prisma.document.update({
-        where: { id: document.id },
-        data: { status: 'FAILED' },
-      }),
-      prisma.auditLog.create({
-        data: {
-          userId: user.id,
-          projectId: document.projectId,
-          action: 'DOCUMENT_UPLOAD_REJECTED',
-          entityType: 'Document',
-          entityId: document.id,
-        },
-      }),
-    ]);
-    return NextResponse.json(
-      { error: 'File tersimpan tidak cocok dengan izin upload.' },
-      { status: 409 },
-    );
-  }
-
   const result = await prisma.$transaction(async (tx) => {
+    // Coordinate with project archival, then serialize completion requests for
+    // this intent. Storage I/O above never holds these database locks.
+    const projects = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Project"
+      WHERE "id"=${document.projectId} AND "deletedAt" IS NULL FOR UPDATE
+    `;
+    if (!projects.length)
+      return { status: 'NOT_FOUND' as const, changed: false };
+    await tx.$queryRaw`
+      SELECT "id" FROM "Document" WHERE "id"=${document.id} FOR UPDATE
+    `;
+    const current = await tx.document.findFirst({
+      where: { ...documentWhere, projectId: document.projectId },
+      select: { id: true, status: true },
+    });
+    if (!current) return { status: 'NOT_FOUND' as const, changed: false };
+    if (current.status !== 'PENDING')
+      return { status: current.status, changed: false };
+
+    const status = matchesIntent ? ('READY' as const) : ('FAILED' as const);
     const updated = await tx.document.updateMany({
-      where: { id: document.id, status: 'PENDING' },
-      data: { status: 'READY' },
+      where: { id: document.id, deletedAt: null, status: 'PENDING' },
+      data: { status },
     });
     if (updated.count !== 1)
       throw new Error('Upload intent is no longer pending.');
@@ -135,14 +132,40 @@ export async function POST(
       data: {
         userId: user.id,
         projectId: document.projectId,
-        action: 'DOCUMENT_UPLOAD_COMPLETED',
+        action: matchesIntent
+          ? 'DOCUMENT_UPLOAD_COMPLETED'
+          : 'DOCUMENT_UPLOAD_REJECTED',
         entityType: 'Document',
         entityId: document.id,
       },
     });
-    return { id: document.id, status: 'READY' as const };
+    return { status, changed: true };
   });
 
+  if (result.status === 'NOT_FOUND')
+    return NextResponse.json(
+      { error: 'Dokumen tidak ditemukan.' },
+      { status: 404 },
+    );
+  if (result.status === 'FAILED') {
+    // Only the request that rejected a pending intent may remove its object.
+    // A stale metadata response must never delete a file already marked READY.
+    if (result.changed) {
+      try {
+        await supabase.storage
+          .from(document.bucket)
+          .remove([document.objectKey]);
+      } catch {
+        // The rejected object stays inaccessible even if cleanup is unavailable.
+      }
+    }
+    return NextResponse.json(
+      { error: 'File tersimpan tidak cocok dengan izin upload.' },
+      { status: 409 },
+    );
+  }
   revalidatePath(`/projects/${document.projectId}`);
-  return NextResponse.json({ document: result });
+  return NextResponse.json({
+    document: { id: document.id, status: result.status },
+  });
 }

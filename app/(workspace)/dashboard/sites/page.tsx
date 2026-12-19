@@ -2,7 +2,7 @@ import Link from 'next/link';
 import {ViewerDashboard} from '@/components/dashboard/viewer-dashboard';
 import { notFound } from 'next/navigation';
 import { requireUser } from '@/lib/auth/require-user';
-import { getDashboardData } from '@/lib/dashboard/queries';
+import { getDashboardSitesData } from '@/lib/dashboard/queries';
 import { dashboardCategories, isDashboardCategory } from '@/lib/dashboard/categories';
 
 export const metadata = { title: 'Daftar site berdasarkan kategori' };
@@ -11,7 +11,7 @@ export default async function DashboardSitesPage({ searchParams }: { searchParam
   if(user.role==='VIEWER') return <ViewerDashboard user={user}/>;
   const { category } = await searchParams;
   if (typeof category !== 'string' || !isDashboardCategory(category)) notFound();
-  const data = await getDashboardData(user);
+  const data = await getDashboardSitesData(user);
   const selected = new Set(data.categoryProjects?.[category] ?? []);
   const projects = data.projects.filter(p => selected.has(p.id));
   const info = dashboardCategories[category];
