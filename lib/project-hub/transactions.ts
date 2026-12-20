@@ -537,7 +537,9 @@ export async function savePackageOperationTransaction(
         );
       if (
         current?.planTaskId !== linkedTask.id &&
-        linkedTask.progressPct.gt(0) &&
+        (linkedTask.progressPct.gt(0) ||
+          linkedTask.actualStart !== null ||
+          linkedTask.actualFinish !== null) &&
         (!linkedTask.progressPct.eq(progressPct) ||
           day(linkedTask.actualStart) !== input.actualStart ||
           day(linkedTask.actualFinish) !== input.actualFinish)

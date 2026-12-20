@@ -4,6 +4,7 @@ import pg from 'pg';
 export async function smokeAuth({
   form,
   post,
+  request,
 }: {
   form: (path: string, marker: string) => Promise<FormData>;
   post: (
@@ -11,6 +12,7 @@ export async function smokeAuth({
     body: FormData,
     values: Record<string, string>,
   ) => Promise<{ status: number; text: string }>;
+  request: (path: string, init?: RequestInit) => Promise<Response>;
 }) {
   const db = new pg.Client({
     connectionString:
@@ -69,6 +71,64 @@ export async function smokeAuth({
     );
     console.log(
       'PASS login concurrency: ten wrong passwords produce one account lock, correct password cannot bypass the active lock, and no session is created',
+    );
+    await db.query(
+      `INSERT INTO "User" (id,username,"normalizedUsername","displayName",role,"passwordHash","updatedAt") SELECT 'smoke-password-change','smoke-password-change','smoke-password-change','Synthetic password rotation','VIEWER',"passwordHash",now() FROM "User" WHERE id='smoke-admin'`,
+    );
+    const rotating = 'smoke-password-change';
+    const originalPassword = 'Local-Smoke-Only-2026!';
+    const replacementPassword = 'Local-Rotated-Only-2026!';
+    assert.equal(
+      (
+        await post('/login', loginForm(), {
+          username: rotating,
+          password: originalPassword,
+        })
+      ).status,
+      303,
+    );
+    assert.equal((await request('/dashboard')).status, 200);
+    const changeForm = await form('/settings', 'currentPassword');
+    const changed = await post('/settings', changeForm, {
+      currentPassword: originalPassword,
+      password: replacementPassword,
+      confirmation: replacementPassword,
+    });
+    assert.ok([200, 303, 307].includes(changed.status), `Password change returned ${changed.status}`);
+    const sessionCount = async () =>
+      Number(
+        (
+          await db.query(
+            `SELECT count(*) AS count FROM "Session" WHERE "userId"=$1`,
+            [rotating],
+          )
+        ).rows[0].count,
+      );
+    assert.equal(await sessionCount(), 0);
+    assert.equal(
+      (await request('/dashboard')).status,
+      307,
+      'The old browser session must end after password rotation',
+    );
+    const oldLogin = await post('/login', loginForm(), {
+      username: rotating,
+      password: originalPassword,
+    });
+    assert.ok(oldLogin.text.includes('Username atau password tidak valid.'));
+    assert.equal(await sessionCount(), 0);
+    assert.equal(
+      (
+        await post('/login', loginForm(), {
+          username: rotating,
+          password: replacementPassword,
+        })
+      ).status,
+      303,
+    );
+    assert.equal(await sessionCount(), 1);
+    assert.equal((await request('/dashboard')).status, 200);
+    console.log(
+      'PASS password rotation ends old sessions, rejects the old credential and accepts one session with the new credential',
     );
   } finally {
     await db.end();

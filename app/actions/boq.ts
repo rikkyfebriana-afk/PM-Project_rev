@@ -258,9 +258,14 @@ export async function commitBoqImportAction(
             projectId: project.id,
             sourceHash: parsed.data.sourceHash,
           },
-          select: { id: true, version: true },
+          select: { id: true, version: true, status: true },
         });
         if (duplicate) {
+          if (!['DRAFT', 'APPROVED'].includes(duplicate.status))
+            return {
+              outcome: 'inactive-duplicate' as const,
+              version: duplicate.version,
+            };
           return {
             outcome: 'duplicate' as const,
             boq: {
@@ -362,6 +367,13 @@ export async function commitBoqImportAction(
         status: 'error',
         message:
           'Project tidak ditemukan atau Anda tidak memiliki akses impor.',
+      };
+    }
+
+    if (outcome.outcome === 'inactive-duplicate') {
+      return {
+        status: 'error',
+        message: `Data yang sama tersimpan pada revisi historis BoQ versi ${outcome.version} yang sudah tidak aktif. Buka revisi terbaru untuk melanjutkan.`,
       };
     }
 

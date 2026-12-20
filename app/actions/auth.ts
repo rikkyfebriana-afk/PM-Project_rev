@@ -80,7 +80,8 @@ export async function loginAction(
   if (!authenticated) {
     return { error: 'Username atau password tidak valid.' };
   }
-  await createSession(user.id);
+  if (!(await createSession(user.id, user.passwordHash)))
+    return { error: 'Username atau password tidak valid.' };
   redirect('/dashboard');
 }
 

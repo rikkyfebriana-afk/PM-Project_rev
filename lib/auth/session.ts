@@ -38,7 +38,8 @@ function ttlDays() {
     : DEFAULT_TTL_DAYS;
 }
 
-export async function createSession(userId: string) {
+export async function createSession(userId: string, verifiedPasswordHash: string) {
+  if (!verifiedPasswordHash) return false;
   const token = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + ttlDays() * 24 * 60 * 60 * 1000);
   const requestHeaders = await headers();
@@ -48,15 +49,32 @@ export async function createSession(userId: string) {
     ?.trim();
   const ipSalt = process.env.AUTH_SECRET || 'development-only';
 
-  await prisma.session.create({
-    data: {
-      tokenHash: digest(token),
-      userId,
-      expiresAt,
-      userAgent: requestHeaders.get('user-agent')?.slice(0, 500),
-      ipHash: forwardedIp ? digest(`${ipSalt}:${forwardedIp}`) : null,
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    // Password changes and deactivation update this same row before revoking
+    // sessions. Recheck the verified credential while inserting the session.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${userId} FOR UPDATE`;
+    const current = await tx.user.findUnique({
+      where: { id: userId },
+      select: { isActive: true, passwordHash: true, lockedUntil: true },
+    });
+    if (
+      !current?.isActive ||
+      current.passwordHash !== verifiedPasswordHash ||
+      (current.lockedUntil && current.lockedUntil > new Date())
+    )
+      return false;
+    await tx.session.create({
+      data: {
+        tokenHash: digest(token),
+        userId,
+        expiresAt,
+        userAgent: requestHeaders.get('user-agent')?.slice(0, 500),
+        ipHash: forwardedIp ? digest(`${ipSalt}:${forwardedIp}`) : null,
+      },
+    });
+    return true;
   });
+  if (!created) return false;
 
   const cookieStore = await cookies();
   cookieStore.set(cookieName(), token, {
@@ -66,6 +84,7 @@ export async function createSession(userId: string) {
     path: '/',
     expires: expiresAt,
   });
+  return true;
 }
 
 export async function getCurrentUser(): Promise<CurrentUser | null> {

@@ -6,6 +6,7 @@ import { Prisma } from '@/generated/prisma/client';
 import { getCurrentUser, isLocalDemoMode } from '@/lib/auth/session';
 import { hasFullAccess } from '@/lib/auth/roles';
 import { prisma } from '@/lib/prisma';
+import { dateOnlyInTimeZone } from '@/lib/business-date';
 import { editableProjectWhere } from '@/lib/projects/access';
 import { assertProjectReadyToClose } from '@/lib/project-hub/transactions';
 import { ProjectHubError } from '@/lib/project-hub/validation';
@@ -48,6 +49,21 @@ function parseProjectForm(formData: FormData) {
         status: 'error' as const,
         message: 'Periksa kembali field yang ditandai.',
         fieldErrors: parsed.error.flatten().fieldErrors,
+      },
+    };
+  }
+  const today = dateOnlyInTimeZone(
+    new Date(),
+    process.env.APP_TIME_ZONE || 'Asia/Jakarta',
+  ).toISOString().slice(0, 10);
+  if (parsed.data.actualFinish && parsed.data.actualFinish > today) {
+    return {
+      error: {
+        status: 'error' as const,
+        message: 'Tanggal selesai aktual tidak boleh berada di masa depan.',
+        fieldErrors: {
+          actualFinish: ['Tanggal selesai aktual tidak boleh berada di masa depan.'],
+        },
       },
     };
   }

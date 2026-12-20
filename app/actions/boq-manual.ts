@@ -71,10 +71,15 @@ export async function saveManualBoq(
           );
         const duplicate = await tx.boq.findFirst({
           where: { projectId: project.id, sourceHash: parsed.data.sourceHash },
-          select: { version: true },
+          select: { version: true, status: true },
         });
-        if (duplicate)
+        if (duplicate) {
+          if (!['DRAFT', 'APPROVED'].includes(duplicate.status))
+            throw new Error(
+              `Data yang sama tersimpan pada revisi historis BoQ versi ${duplicate.version} yang sudah tidak aktif. Buka revisi terbaru untuk melanjutkan.`,
+            );
           return `Data yang sama sudah tersimpan sebagai BoQ versi ${duplicate.version}. Tidak dibuat duplikat.`;
+        }
         const latest = await tx.boq.aggregate({
           where: { projectId: project.id },
           _max: { version: true },

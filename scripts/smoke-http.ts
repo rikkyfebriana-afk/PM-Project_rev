@@ -1210,10 +1210,12 @@ try {
   assert.equal((await request('/api/documents/missing-document/complete',{method:'POST'})).status,403);
   await login('smoke-pm');
   assert.ok((await post('/settings',createAccount,newAccount)).text.includes('Akun dibuat'));
+  assert.ok((await post('/projects',createProject,{...newProject,code:'QA-PM-FUTURE',status:'CLOSED',phase:'CLOSED',progressPct:'100',actualFinish:'2100-01-01'})).text.includes('Tanggal selesai aktual tidak boleh berada di masa depan'));
   assert.ok((await post('/projects',createProject,newProject)).text.includes('QA-PM-CREATED berhasil dibuat'));
   const identityDb=new pg.Client({connectionString:'postgresql://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable'});
   await identityDb.connect();
   try {
+    assert.equal(Number((await identityDb.query(`SELECT count(*) AS count FROM "Project" WHERE code='QA-PM-FUTURE'`)).rows[0].count),0,'Future completion must not create a Closed project');
     const createdUserId=String((await identityDb.query(`SELECT id FROM "User" WHERE "normalizedUsername"='qa-pm-created'`)).rows[0].id);
     const activeUser=await form('/settings','active',f=>f.get('id')===createdUserId);
     await login('smoke-viewer');
@@ -1226,6 +1228,8 @@ try {
     assert.ok((await post('/settings',adminDeactivate,{id:'smoke-pm',active:'false'})).text.includes('Akun sendiri tidak dapat dinonaktifkan'));
     const record=(await identityDb.query(`SELECT id,to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt" FROM "Project" WHERE code='QA-PM-CREATED'`)).rows[0];
     const projectIdentity={id:String(record.id),updatedAt:new Date(record.updatedAt).toISOString()};
+    assert.ok((await post('/projects',updateProject,{...newProject,...projectIdentity,status:'CLOSED',phase:'CLOSED',progressPct:'100',actualFinish:'2100-01-01'})).text.includes('Tanggal selesai aktual tidak boleh berada di masa depan'));
+    assert.equal((await identityDb.query(`SELECT status FROM "Project" WHERE id=$1`,[record.id])).rows[0].status,'ACTIVE','Future completion must not close an existing project');
     const pmProjectUpdate=await post('/projects',updateProject,{...newProject,...projectIdentity,name:'Project edited by PM',budgetValue:'150'});
     assert.ok(pmProjectUpdate.text.includes('berhasil diperbarui'),pmProjectUpdate.text.slice(-1800));
     const updated=(await identityDb.query(`SELECT to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt" FROM "Project" WHERE id=$1`,[record.id])).rows[0];
@@ -1477,7 +1481,7 @@ try {
   await smokeBoardReports({request,login});
   await smokeCustomerReports({request,login});
   await smokeProjectOrders({request,login,post,actionStateForm,approveViaHttp});
-  await smokeAuth({form,post});
+  await smokeAuth({form,post,request});
   console.log('All HTTP acceptance checks passed.');
 } catch (error) {
   console.error(error instanceof Error ? error.stack : error);

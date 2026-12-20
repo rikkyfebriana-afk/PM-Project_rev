@@ -255,9 +255,68 @@ export async function smokeProjectHub({
       ...input(packageId, 'PRODUCTION', 'QA hub production'),
       planTaskId: 'hub-task',
     };
+    // A task may have started before any finished units earn progress. Linking
+    // an unstarted batch must not erase that recorded actual start date.
+    await submit('savePlanTask', {
+      id: 'hub-task',
+      projectId: 'hub-project',
+      updatedAt: await version('Project', 'hub-project'),
+      title: 'QA weighted fabrication',
+      phase: 'PRODUCTION',
+      responsible: 'QA PIC team',
+      weight: '100',
+      progressPct: '0',
+      plannedStart: '2026-01-01',
+      plannedFinish: '2026-01-31',
+      actualStart: '2026-01-02',
+      actualFinish: '',
+      sortOrder: '0',
+      predecessorId: '',
+      notes: '',
+    });
+    const linkState = async () => ({
+      task: (
+        await db.query(`SELECT *,to_char("actualStart",'YYYY-MM-DD') AS "actualStartDay" FROM "PlanTask" WHERE id='hub-task'`)
+      ).rows[0],
+      project: (
+        await db.query(
+          `SELECT "updatedAt","progressPct","timePlanActive" FROM "Project" WHERE id='hub-project'`,
+        )
+      ).rows[0],
+      audits: Number(
+        (
+          await db.query(
+            `SELECT count(*) FROM "AuditLog" WHERE "projectId"='hub-project'`,
+          )
+        ).rows[0].count,
+      ),
+    });
+    const beforeLink = await linkState();
+    assert.equal(
+      beforeLink.task.actualStartDay,
+      '2026-01-02',
+    );
+    const rejectedLink = await submit('savePackageOperation', production);
+    assert.ok(
+      rejectedLink.text.includes(
+        'Realisasi Time Plan yang sudah berjalan harus sesuai dengan batch sebelum dihubungkan',
+      ),
+    );
+    assert.equal(await operationRow(production.title), undefined);
+    assert.deepEqual(
+      await linkState(),
+      beforeLink,
+      'Rejected initial linking preserves task dates, project version/progress and audits',
+    );
+    production.actualStart = '2026-01-02';
     await submit('savePackageOperation', production);
     const prod = await operationRow(production.title);
     assert.ok(prod);
+    assert.equal(
+      (await linkState()).task.actualStartDay,
+      '2026-01-02',
+      'A matching started zero-percent task can be linked without losing its start date',
+    );
     await submit('savePackageOperation', production);
     assert.equal(
       Number(
