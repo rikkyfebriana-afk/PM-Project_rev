@@ -236,6 +236,10 @@ async function checkPaymentReplay(
     throw new InvoiceMutationError(
       'Referensi permintaan sudah dipakai untuk pembayaran lain. Muat ulang halaman.',
     );
+  if (previous.voidedAt)
+    throw new InvoiceMutationError(
+      'Pembayaran ini sudah dibatalkan. Muat ulang halaman dan gunakan formulir baru jika perlu mencatat pembayaran pengganti.',
+    );
   return true;
 }
 

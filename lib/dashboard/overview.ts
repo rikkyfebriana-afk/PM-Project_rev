@@ -1,9 +1,4 @@
 import 'server-only';
-import { hasFullAccess } from '@/lib/auth/roles';
-import { prisma } from '@/lib/prisma';
-import { accessibleProjectWhere } from '@/lib/projects/access';
-import type { CurrentUser } from '@/lib/auth/session';
-import type { Prisma } from '@/generated/prisma/client';
 import { dailyAchievement } from '@/lib/team-targets/model';
 import {
   quotationSummary,
@@ -11,20 +6,45 @@ import {
   rupiah,
   moneyCents,
 } from '@/lib/quotations/model';
-import { getInvoiceSummary } from '@/lib/invoices/queries';
+import {
+  invoiceAmounts,
+  summarizeInvoiceAmounts,
+} from '@/lib/invoices/summary';
+import type { LinkedPo } from '@/lib/quotations/model';
 
-export async function getOverview(user: CurrentUser, today: Date) {
-  const scope = accessibleProjectWhere(user);
-  const active = { ...scope, status: 'ACTIVE' as const };
-  const dailyScope: Prisma.DailyTargetWhereInput = {
-    deletedAt: null,
-    OR: [
-      { project: { is: scope } },
-      ...(hasFullAccess(user.role) ? [{ projectId: null }] : []),
-    ],
-  };
-  const date = today.toISOString().slice(0, 10);
-  const [
+type Group<K extends string> = Record<K, string | null> & {
+  _count: { _all: number };
+};
+export type OverviewSource = {
+  daily: { targetQty: string; actualQty: string; status: string }[];
+  overdue: number;
+  queue: {
+    id: string;
+    title: string;
+    pic: string;
+    scheduledDate: string;
+    project: { code: string } | null;
+  }[];
+  boq: Group<'status'>[];
+  plans: number;
+  milestones: Group<'phase'>[];
+  documents: number;
+  actions: number;
+  phases: Group<'phase'>[];
+  quotes: { status: string; value: string; projects: LinkedPo[] }[];
+  invoices: {
+    amount: string;
+    paid: string;
+    dueDate: string;
+    sent: boolean;
+    voided: boolean;
+  }[];
+  lowStock: number;
+  openOrders: number;
+};
+
+export function buildOverview(date: string, source: OverviewSource) {
+  const {
     daily,
     overdue,
     queue,
@@ -35,132 +55,29 @@ export async function getOverview(user: CurrentUser, today: Date) {
     actions,
     phases,
     quotes,
-    invoices,
-    warehouse,
+    lowStock,
     openOrders,
-  ] = await Promise.all([
-    prisma.dailyTarget.findMany({
-      where: {
-        AND: [
-          dailyScope,
-          { scheduledDate: today, status: { not: 'CANCELLED' } },
-        ],
-      },
-      select: { targetQty: true, actualQty: true, status: true },
-    }),
-    prisma.dailyTarget.count({
-      where: {
-        AND: [
-          dailyScope,
-          {
-            scheduledDate: { lt: today },
-            status: { notIn: ['DONE', 'CANCELLED'] },
-          },
-        ],
-      },
-    }),
-    prisma.dailyTarget.findMany({
-      where: {
-        AND: [
-          dailyScope,
-          {
-            scheduledDate: { lte: today },
-            status: { notIn: ['DONE', 'CANCELLED'] },
-          },
-        ],
-      },
-      orderBy: [{ scheduledDate: 'asc' }, { createdAt: 'asc' }],
-      take: 5,
-      select: {
-        id: true,
-        title: true,
-        pic: true,
-        scheduledDate: true,
-        project: { select: { code: true } },
-      },
-    }),
-    prisma.boq.groupBy({
-      by: ['status'],
-      where: { project: { is: scope } },
-      _count: { _all: true },
-    }),
-    prisma.planTask.count({
-      where: {
-        project: { is: active },
-        archivedAt: null,
-        plannedFinish: { lt: today },
-        progressPct: { lt: 100 },
-      },
-    }),
-    prisma.milestone.groupBy({
-      by: ['phase'],
-      where: { project: { is: active }, status: { not: 'COMPLETED' } },
-      _count: { _all: true },
-    }),
-    prisma.document.count({
-      where: { project: { is: scope }, deletedAt: null, status: 'READY' },
-    }),
-    prisma.actionItem.count({
-      where: { project: { is: active }, status: { not: 'RESOLVED' } },
-    }),
-    prisma.project.groupBy({
-      by: ['phase'],
-      where: active,
-      _count: { _all: true },
-    }),
-    hasFullAccess(user.role)
-      ? prisma.quotation.findMany({
-          select: {
-            status: true,
-            value: true,
-            projects: {
-              select: {
-                id: true,
-                code: true,
-                customerPoNumber: true,
-                customerPoStatus: true,
-                poValue: true,
-                deletedAt: true,
-              },
-            },
-          },
-        })
-      : Promise.resolve(null),
-    getInvoiceSummary(user, date),
-    hasFullAccess(user.role)
-      ? prisma.warehouseItem.findMany({
-          select: { quantity: true, minQty: true },
-        })
-      : Promise.resolve([]),
-    hasFullAccess(user.role)
-      ? prisma.materialOrder.count({
-          where: { status: { in: ['DRAFT', 'ORDERED', 'PARTIAL'] } },
-        })
-      : Promise.resolve(0),
-  ]);
-  const achievement = dailyAchievement(
-    daily.map((t) => ({
-      ...t,
-      targetQty: t.targetQty.toString(),
-      actualQty: t.actualQty.toString(),
-    })),
+  } = source;
+  const achievement = dailyAchievement(daily);
+  const invoices = summarizeInvoiceAmounts(
+    source.invoices.map((row) =>
+      invoiceAmounts(
+        {
+          ...row,
+          amount: moneyCents(row.amount),
+          paid: moneyCents(row.paid),
+        },
+        date,
+      ),
+    ),
   );
   const phaseCount = (phase: string) =>
     phases.find((p) => p.phase === phase)?._count._all ?? 0;
   const pending = (phase: string) =>
     milestones.find((p) => p.phase === phase)?._count._all ?? 0;
-  const quoteRows = quotes?.map((q) => ({
+  const quoteRows = quotes.map((q) => ({
     ...q,
-    value: q.value.toFixed(2),
-    summary: quotationSummary({
-      ...q,
-      value: q.value.toFixed(2),
-      projects: q.projects.map((p) => ({
-        ...p,
-        poValue: p.poValue.toFixed(2),
-        deletedAt: p.deletedAt?.toISOString() ?? null,
-      })),
-    }),
+    summary: quotationSummary(q),
   }));
   return {
     date,
@@ -169,7 +86,7 @@ export async function getOverview(user: CurrentUser, today: Date) {
     invoices,
     queue: queue.map((t) => ({
       ...t,
-      scheduledDate: t.scheduledDate.toISOString().slice(0, 10),
+      scheduledDate: t.scheduledDate,
       project: t.project?.code ?? 'Aktivitas umum',
     })),
     modules: [
@@ -231,25 +148,22 @@ export async function getOverview(user: CurrentUser, today: Date) {
         note: 'Seluruh proyek yang dapat diakses',
         href: '/projects',
       },
-      ...(hasFullAccess(user.role)
-        ? [
-            {
-              label: 'Restock Gudang',
-              value: warehouse.filter((item) => item.quantity.lte(item.minQty))
-                .length,
-              unit: 'material mencapai batas minimum',
-              note: 'Periksa kebutuhan pembelian gudang',
-              href: '/materials',
-            },
-            {
-              label: 'Order Material',
-              value: openOrders,
-              unit: 'draft / pesanan belum lengkap',
-              note: 'Pantau supplier, ETA, dan penerimaan',
-              href: '/materials',
-            },
-          ]
-        : []),
+      ...[
+        {
+          label: 'Restock Gudang',
+          value: lowStock,
+          unit: 'material mencapai batas minimum',
+          note: 'Periksa kebutuhan pembelian gudang',
+          href: '/materials',
+        },
+        {
+          label: 'Order Material',
+          value: openOrders,
+          unit: 'draft / pesanan belum lengkap',
+          note: 'Pantau supplier, ETA, dan penerimaan',
+          href: '/materials',
+        },
+      ],
     ],
     quotations: quoteRows
       ? Object.entries(quotationLabels).map(([status, label]) => {

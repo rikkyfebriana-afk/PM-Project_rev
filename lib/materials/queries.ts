@@ -195,7 +195,9 @@ export async function getMaterialWorkspaceData(
     status: material.status,
     isActive: material.isActive,
     updatedAt: material.updatedAt.toISOString(),
-    canEdit: hasFullAccess(user.role),
+    canEdit:
+      hasFullAccess(user.role) &&
+      !['CLOSED', 'CANCELLED'].includes(material.project.status),
     canRemove:
       hasFullAccess(user.role) &&
       material.isActive &&

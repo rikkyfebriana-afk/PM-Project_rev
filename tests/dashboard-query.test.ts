@@ -4,13 +4,13 @@ import { Prisma } from '../generated/prisma/client.ts';
 import * as poSummary from '../lib/finance/po-summary.ts';
 import * as forecast from '../lib/finance/forecast.ts';
 import { buildMonthlyPo } from '../lib/dashboard/po-monthly.ts';
+import { hasFullAccess } from '../lib/auth/roles.ts';
 import { loadServerModule } from './server-module-harness.ts';
 
 const demoDashboardData = { demoMode: true, projects: [] };
 
 function dashboardHarness(demo = false) {
-  let projectReads = 0,
-    milestoneReads = 0,
+  let snapshotReads = 0,
     overviewReads = 0;
   const base = (id: string, status = 'ACTIVE') => ({
     id,
@@ -84,30 +84,38 @@ function dashboardHarness(demo = false) {
     },
     '@/lib/prisma': {
       prisma: {
-        project: {
-          findMany: async () => {
-            projectReads++;
-            return rows;
-          },
-        },
-        milestone: {
-          findMany: async () => {
-            milestoneReads++;
-            return [];
-          },
+        $queryRaw: async ({ withSummary }: { withSummary: boolean }) => {
+          snapshotReads++;
+          return [
+            {
+              snapshot: {
+                projects: rows.map((p) => ({
+                  ...JSON.parse(JSON.stringify(p)),
+                  customerPoDate: p.customerPoDate.toISOString().slice(0, 10),
+                  customerPoCompletedDate: null,
+                  plannedFinish: p.plannedFinish.toISOString().slice(0, 10),
+                })),
+                milestones: [],
+                overview: withSummary ? {} : null,
+              },
+            },
+          ];
         },
       },
     },
-    '@/lib/projects/access': {
-      accessibleProjectWhere: () => ({ deletedAt: null }),
-    },
+    '@/lib/auth/roles': { hasFullAccess },
     '@/lib/finance/po-summary': poSummary,
     '@/lib/finance/forecast': forecast,
     './overview': {
-      getOverview: async () => {
+      buildOverview: () => {
         overviewReads++;
         return { marker: 'full overview' };
       },
+    },
+    './snapshot': {
+      dashboardSnapshotQuery: (_today: string, withSummary: boolean) => ({
+        withSummary,
+      }),
     },
     './po-monthly': { buildMonthlyPo },
   };
@@ -125,7 +133,7 @@ function dashboardHarness(demo = false) {
     api,
     actor,
     rows,
-    counts: () => ({ projectReads, milestoneReads, overviewReads }),
+    counts: () => ({ snapshotReads, overviewReads }),
   };
 }
 
@@ -133,14 +141,12 @@ test('site categories retain the same projects and filters without reading unrel
   const h = dashboardHarness();
   const full = await h.api.getDashboardData(h.actor);
   assert.deepEqual(h.counts(), {
-    projectReads: 1,
-    milestoneReads: 1,
+    snapshotReads: 1,
     overviewReads: 1,
   });
   const sites = await h.api.getDashboardSitesData(h.actor);
   assert.deepEqual(h.counts(), {
-    projectReads: 2,
-    milestoneReads: 1,
+    snapshotReads: 2,
     overviewReads: 1,
   });
   assert.deepEqual(
@@ -189,8 +195,7 @@ test('full dashboard query and category query reject Viewer before database read
   await assert.rejects(h.api.getDashboardData(viewer), /dashboard Viewer/);
   await assert.rejects(h.api.getDashboardSitesData(viewer), /dashboard Viewer/);
   assert.deepEqual(h.counts(), {
-    projectReads: 0,
-    milestoneReads: 0,
+    snapshotReads: 0,
     overviewReads: 0,
   });
   const demo = dashboardHarness(true);
@@ -200,8 +205,7 @@ test('full dashboard query and category query reject Viewer before database read
     true,
   );
   assert.deepEqual(demo.counts(), {
-    projectReads: 0,
-    milestoneReads: 0,
+    snapshotReads: 0,
     overviewReads: 0,
   });
 });

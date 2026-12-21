@@ -15,7 +15,7 @@ export type DashboardProject = {
 };
 
 export type DashboardData = {
-  overview?: Awaited<ReturnType<typeof import('./overview').getOverview>>;
+  overview?: ReturnType<typeof import('./overview').buildOverview>;
   poSummary?: ReturnType<typeof import('@/lib/finance/po-summary').summarizeFinancePo>;
   categoryProjects?: Record<import('./categories').DashboardCategory, string[]>;
   monthlyPo?: import('./po-monthly').MonthlyPoData;

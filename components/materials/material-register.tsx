@@ -296,12 +296,7 @@ export function MaterialRegister({
     data.materials.find((item) => item.id === editorId) ?? null;
 
   function canRemoveMaterial(material: MaterialRecord) {
-    return (
-      !data.demoMode &&
-      material.canEdit &&
-      material.isActive &&
-      material.canRemove === true
-    );
+    return !data.demoMode && material.isActive && material.canRemove === true;
   }
 
   useEffect(() => {
@@ -603,18 +598,21 @@ export function MaterialRegister({
                     </p>
                   </td>
                   <td className="px-4 py-4 text-right align-top">
-                    {material.canEdit && material.isActive ? (
+                    {material.isActive &&
+                    (material.canEdit || canRemoveMaterial(material)) ? (
                       <div className="flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => setEditorId(material.id)}
-                          aria-label={`Update ${material.code || material.description}`}
-                          className="rounded-none"
-                        >
-                          <Edit3 />
-                        </Button>
+                        {material.canEdit && (
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => setEditorId(material.id)}
+                            aria-label={`Update ${material.code || material.description}`}
+                            className="rounded-none"
+                          >
+                            <Edit3 />
+                          </Button>
+                        )}
                         {canRemoveMaterial(material) && (
                           <Button
                             type="button"
@@ -679,29 +677,32 @@ export function MaterialRegister({
                 </span>
                 <span>{readiness(material)}%</span>
               </div>
-              {material.canEdit && material.isActive && (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setEditorId(material.id)}
-                    className="w-full flex-1 rounded-none"
-                  >
-                    <Edit3 /> Update supply
-                  </Button>
-                  {canRemoveMaterial(material) && (
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      onClick={() => setRemovalMaterial(material)}
-                      aria-label={`Hapus ${material.code || material.description} dari BoQ`}
-                      className="w-full flex-1 rounded-none"
-                    >
-                      Hapus dari BoQ
-                    </Button>
-                  )}
-                </div>
-              )}
+              {material.isActive &&
+                (material.canEdit || canRemoveMaterial(material)) && (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {material.canEdit && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => setEditorId(material.id)}
+                        className="w-full flex-1 rounded-none"
+                      >
+                        <Edit3 /> Update supply
+                      </Button>
+                    )}
+                    {canRemoveMaterial(material) && (
+                      <Button
+                        type="button"
+                        variant="destructive"
+                        onClick={() => setRemovalMaterial(material)}
+                        aria-label={`Hapus ${material.code || material.description} dari BoQ`}
+                        className="w-full flex-1 rounded-none"
+                      >
+                        Hapus dari BoQ
+                      </Button>
+                    )}
+                  </div>
+                )}
             </article>
           ))}
         </div>

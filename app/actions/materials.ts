@@ -76,9 +76,11 @@ export async function updateMaterialAction(
 
       const editableProject = await transaction.project.findFirst({
         where: { id: locator.projectId, ...editableProjectWhere(user) },
-        select: { id: true },
+        select: { id: true, status: true },
       });
       if (!editableProject) return { outcome: 'not-found' as const };
+      if (['CLOSED', 'CANCELLED'].includes(editableProject.status))
+        return { outcome: 'project-closed' as const };
 
       const current = await transaction.material.findFirst({
         where: {
@@ -162,6 +164,12 @@ export async function updateMaterialAction(
           'Material berubah sejak form dibuka. Muat ulang lalu coba lagi.',
       };
     }
+    if (outcome.outcome === 'project-closed')
+      return {
+        status: 'error',
+        message:
+          'Buka kembali proyek yang sudah Closed atau Cancelled sebelum mengubah progres material.',
+      };
     if (outcome.outcome === 'status-conflict') {
       return {
         status: 'error',

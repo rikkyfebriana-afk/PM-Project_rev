@@ -18,6 +18,8 @@ Pengambilan dibatasi oleh saldo tersedia dan sisa kebutuhan BoQ proyek. Stok tid
 
 Retur historis tetap dapat dicatat meskipun proyek sudah ditutup/diarsipkan, material telah dinonaktifkan, atau baseline BoQ telah diganti. Retur tetap merujuk transaksi pengambilan asal dan hanya berlaku untuk material yang belum terpasang.
 
+Edit progres material secara manual hanya tersedia sebelum proyek ditutup/dibatalkan. Untuk mengoreksi penerimaan atau pemasangan pada proyek Closed/Cancelled, buka kembali proyek terlebih dahulu. Ketentuan ini tidak menghalangi retur historis melalui transaksi gudang asal maupun koreksi eksplisit item BoQ pada proyek Closed melalui tombol Hapus beserta alasan dan auditnya.
+
 Setiap penerimaan, pengambilan dan retur memiliki nomor referensi, petugas, waktu, jumlah, saldo sesudah transaksi dan tautan proyek/BoQ. Riwayat transaksi tidak diedit atau dihapus; koreksi fisik dicatat sebagai transaksi baru yang sesuai. Percobaan ulang form yang sama tidak menggandakan pergerakan stok. Permintaan dengan token sama tetapi isi berbeda ditolak.
 
 Transaksi stok menggunakan jumlah presisi empat desimal dan penguncian database agar dua pengambilan bersamaan tidak menghabiskan stok yang sama. Jumlah material diterima proyek tidak dapat diturunkan secara manual melewati jumlah bersih yang sudah dikirim dari gudang; gunakan retur gudang untuk mengembalikannya. Pencatatan biaya tetap dilakukan di Finance sesuai alur yang ada.

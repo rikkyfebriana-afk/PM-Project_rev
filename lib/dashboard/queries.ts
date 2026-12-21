@@ -7,11 +7,15 @@ import type { CurrentUser } from '@/lib/auth/session';
 import { isLocalDemoMode } from '@/lib/auth/session';
 import { dateOnlyInTimeZone } from '@/lib/business-date';
 import { prisma } from '@/lib/prisma';
-import { accessibleProjectWhere } from '@/lib/projects/access';
+import { hasFullAccess } from '@/lib/auth/roles';
 import { exactPoMoney, summarizeFinancePo } from '@/lib/finance/po-summary';
-import { projectForecastMargin, summarizeForecast } from '@/lib/finance/forecast';
-import { getOverview } from './overview';
+import {
+  projectForecastMargin,
+  summarizeForecast,
+} from '@/lib/finance/forecast';
+import { buildOverview } from './overview';
 import { buildMonthlyPo } from './po-monthly';
+import { dashboardSnapshotQuery, type DashboardSnapshot } from './snapshot';
 
 const phaseShort: Record<string, string> = {
   PLANNING: 'PLAN',
@@ -44,52 +48,44 @@ async function loadDashboardData(
   user: CurrentUser,
   withSummary: boolean,
 ): Promise<DashboardData> {
-  if(user.role==='VIEWER') throw new Error('Gunakan dashboard Viewer dengan proyeksi data terbatas.');
+  if (!hasFullAccess(user.role))
+    throw new Error('Gunakan dashboard Viewer dengan proyeksi data terbatas.');
   if (isLocalDemoMode()) return demoDashboardData;
-
-  const projects = await prisma.project.findMany({
-    where: accessibleProjectWhere(user),
-    orderBy: [{ updatedAt: 'desc' }, { code: 'asc' }],
-    include: {
-      materials: {
-        where: { isActive: true },
-        select: {
-          status: true,
-          requiredQty: true,
-          receivedQty: true,
-        },
-      },
-      actionItems: {
-        where: { status: { not: 'RESOLVED' } },
-        select: {
-          id: true,
-          title: true,
-          milestone: { select: { phase: true } },
-        },
-      },
-    },
-  });
-  const active = projects.filter((project) => project.status === 'ACTIVE');
-  const closed = projects.filter((project) => project.status === 'CLOSED');
-  const projectIds = active.map((project) => project.id);
   const today = dateOnlyInTimeZone(
     new Date(),
     process.env.APP_TIME_ZONE || 'Asia/Jakarta',
   );
-  const thirtyDays = new Date(today);
-  thirtyDays.setUTCDate(thirtyDays.getUTCDate() + 30);
-  const milestones = withSummary && projectIds.length
-    ? await prisma.milestone.findMany({
-        where: {
-          projectId: { in: projectIds },
-          status: { not: 'COMPLETED' },
-          plannedDate: { gte: today, lte: thirtyDays },
-        },
-        orderBy: { plannedDate: 'asc' },
-        take: 4,
-        include: { project: { select: { name: true, clientName: true } } },
-      })
-    : [];
+  const date = today.toISOString().slice(0, 10);
+  const [row] = await prisma.$queryRaw<{ snapshot: DashboardSnapshot }[]>(
+    dashboardSnapshotQuery(date, withSummary),
+  );
+  const snapshot = row.snapshot;
+  const day = (value: string | null) =>
+    value ? new Date(`${value}T00:00:00.000Z`) : null;
+  const projects = snapshot.projects.map((p) => ({
+    ...p,
+    poValue: new Prisma.Decimal(p.poValue),
+    budgetValue: new Prisma.Decimal(p.budgetValue),
+    actualCost: new Prisma.Decimal(p.actualCost),
+    forecastCost: new Prisma.Decimal(p.forecastCost),
+    progressPct: new Prisma.Decimal(p.progressPct),
+    latitude: p.latitude === null ? null : new Prisma.Decimal(p.latitude),
+    longitude: p.longitude === null ? null : new Prisma.Decimal(p.longitude),
+    customerPoDate: day(p.customerPoDate),
+    customerPoCompletedDate: day(p.customerPoCompletedDate),
+    plannedFinish: day(p.plannedFinish),
+    materials: p.materials.map((m) => ({
+      ...m,
+      requiredQty: new Prisma.Decimal(m.requiredQty),
+      receivedQty: new Prisma.Decimal(m.receivedQty),
+    })),
+  }));
+  const active = projects.filter((project) => project.status === 'ACTIVE');
+  const closed = projects.filter((project) => project.status === 'CLOSED');
+  const milestones = snapshot.milestones.map((m) => ({
+    ...m,
+    plannedDate: day(m.plannedDate)!,
+  }));
 
   const sum = (
     field: 'poValue' | 'budgetValue' | 'actualCost' | 'forecastCost',
@@ -156,18 +152,42 @@ async function loadDashboardData(
 
   return {
     demoMode: false,
-    overview: withSummary ? await getOverview(user,today) : undefined,
-    poSummary: summarizeFinancePo(projects.map(p=>({poValue:p.poValue.toFixed(2),customerPoNumber:p.customerPoNumber,customerPoStatus:p.customerPoStatus}))),
+    overview: snapshot.overview
+      ? buildOverview(date, snapshot.overview)
+      : undefined,
+    poSummary: summarizeFinancePo(
+      projects.map((p) => ({
+        poValue: p.poValue.toFixed(2),
+        customerPoNumber: p.customerPoNumber,
+        customerPoStatus: p.customerPoStatus,
+      })),
+    ),
     categoryProjects: {
-      active: active.map(p => p.code),
-      'on-track': active.filter(p => p.health === 'ON_TRACK').map(p => p.code),
-      attention: active.filter(p => p.health === 'ATTENTION').map(p => p.code),
-      critical: active.filter(p => p.health === 'CRITICAL').map(p => p.code),
-      closed: closed.map(p => p.code),
-      'material-shortage': active.filter(p => shortageProjects.has(p.id)).map(p => p.code),
-      delayed: delayed.map(p => p.code),
-      'fat-punch-list': active.filter(p => p.actionItems.some(a => a.milestone?.phase === 'FAT')).map(p => p.code),
-      'budget-risk': active.filter(p => !p.budgetValue.isZero() && p.forecastCost.dividedBy(p.budgetValue).greaterThanOrEqualTo(0.95)).map(p => p.code),
+      active: active.map((p) => p.code),
+      'on-track': active
+        .filter((p) => p.health === 'ON_TRACK')
+        .map((p) => p.code),
+      attention: active
+        .filter((p) => p.health === 'ATTENTION')
+        .map((p) => p.code),
+      critical: active
+        .filter((p) => p.health === 'CRITICAL')
+        .map((p) => p.code),
+      closed: closed.map((p) => p.code),
+      'material-shortage': active
+        .filter((p) => shortageProjects.has(p.id))
+        .map((p) => p.code),
+      delayed: delayed.map((p) => p.code),
+      'fat-punch-list': active
+        .filter((p) => p.actionItems.some((a) => a.milestone?.phase === 'FAT'))
+        .map((p) => p.code),
+      'budget-risk': active
+        .filter(
+          (p) =>
+            !p.budgetValue.isZero() &&
+            p.forecastCost.dividedBy(p.budgetValue).greaterThanOrEqualTo(0.95),
+        )
+        .map((p) => p.code),
     },
     monthlyPo: buildMonthlyPo(
       projects.map((p) => ({
@@ -357,11 +377,16 @@ async function loadDashboardData(
   };
 }
 
-export async function getDashboardData(user: CurrentUser): Promise<DashboardData> {
+export async function getDashboardData(
+  user: CurrentUser,
+): Promise<DashboardData> {
   return loadDashboardData(user, true);
 }
 
 export async function getDashboardSitesData(user: CurrentUser) {
-  const { demoMode, categoryProjects, projects } = await loadDashboardData(user, false);
+  const { demoMode, categoryProjects, projects } = await loadDashboardData(
+    user,
+    false,
+  );
   return { demoMode, categoryProjects, projects };
 }

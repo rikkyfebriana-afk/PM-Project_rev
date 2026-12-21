@@ -802,6 +802,10 @@ try {
     assert.ok((await post(invoicePath, voidPayment, { reason: 'QA reverse incorrect payment' })).text.includes('Pembayaran dibatalkan'));
   }
   await renderedInvoiceId('SENT', invoiceBase.number);
+  const voidedPaymentReplay = await post(invoicePath, firstPayment, payment);
+  assert.ok(voidedPaymentReplay.text.includes('Pembayaran ini sudah dibatalkan'));
+  assert.ok(!voidedPaymentReplay.text.includes('Pembayaran sudah tercatat'));
+  await renderedInvoiceId('SENT', invoiceBase.number);
   assert.ok((await post(invoicePath, await voidInvoiceForm(), { reason: 'QA cancel unused invoice' })).text.includes('Invoice dibatalkan'));
   await renderedInvoiceId('VOID', invoiceBase.number);
 
@@ -1285,6 +1289,16 @@ try {
     assert.notEqual(stockId,'undefined','PM should create a warehouse SKU');
     const balance=async(id=stockId)=>String((await warehouseDb.query(`SELECT quantity::text AS quantity FROM "WarehouseItem" WHERE id=$1`,[id])).rows[0].quantity);
     const projectBalance=async(suffix='a')=>(await warehouseDb.query(`SELECT "receivedQty"::text AS received,"warehouseIssuedQty"::text AS issued,"installedQty"::text AS installed FROM "Material" WHERE id=$1`,[`wh-material-${suffix}`])).rows[0];
+    const terminalMaterialBefore=await projectBalance('b');
+    const terminalMaterialVersion=String((await warehouseDb.query(`SELECT to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS version FROM "Material" WHERE id='wh-material-b'`)).rows[0].version);
+    for(const terminalStatus of ['CLOSED','CANCELLED']) {
+      await warehouseDb.query(`UPDATE "Project" SET status=$1::"ProjectStatus",phase=$2::"ProjectPhase","progressPct"=$3,"actualFinish"=$4 WHERE id='wh-project-b'`,[terminalStatus,terminalStatus==='CLOSED'?'CLOSED':'PLANNING',terminalStatus==='CLOSED'?100:0,terminalStatus==='CLOSED'?'2026-01-01':null]);
+      const blockedMaterial=await post('/materials',await actionStateForm('updateMaterialAction','app/actions/materials.ts'),{id:'wh-material-b',updatedAt:terminalMaterialVersion,orderedQty:'10',receivedQty:'1',installedQty:'0',supplier:'',purchaseOrderNo:'',needByDate:'',estimatedArrival:'',status:'PARTIAL'});
+      assert.ok(blockedMaterial.text.includes('Buka kembali proyek'));
+      assert.deepEqual(await projectBalance('b'),terminalMaterialBefore,'Closed/Cancelled material progress must remain unchanged');
+    }
+    await warehouseDb.query(`UPDATE "Project" SET status='ACTIVE',phase='PLANNING',"progressPct"=0,"actualFinish"=null WHERE id='wh-project-b'`);
+    console.log('PASS Closed/Cancelled manual material receipts require reopening, without altering historical warehouse returns');
     const movementCount=async(requestId:string)=>Number((await warehouseDb.query(`SELECT count(*) AS count FROM "WarehouseMovement" WHERE "requestId"=$1`,[requestId])).rows[0].count);
     const stockIdentity=async(id=stockId)=>(await warehouseDb.query(`SELECT id,code,"normalizedCode",description,unit,location,"minQty"::text AS "minQty",quantity::text AS quantity,to_char("updatedAt",'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt" FROM "WarehouseItem" WHERE id=$1`,[id])).rows[0];
     const stockInvariant=(row:Record<string,string>)=>Object.fromEntries(['id','location','quantity'].map(key=>[key,row[key]]));
