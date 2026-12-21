@@ -1,13 +1,13 @@
 'use client';
 import Link from 'next/link';
 import { useActionState, useRef, useState } from 'react';
-import { ArrowLeft, FileText, LayoutGrid, List, Search } from 'lucide-react';
+import { ArrowLeft, LayoutGrid, List, Search } from 'lucide-react';
 import { saveCustomerPo } from '@/app/actions/customer-po';
 import type { CustomerPoData } from '@/lib/customer-po/queries';
 import { exactPoMoney } from '@/lib/finance/po-summary';
 import { poStatuses, poStatusLabels } from '@/lib/customer-po/validation';
 import { idleState } from '@/lib/operations/validation';
-import { DocumentUpload } from './document-upload';
+import { PoDocuments } from './po-documents';
 import {
   WorkspaceIntro,
   Metrics,
@@ -531,29 +531,11 @@ export function CustomerPoWorkspace({ data }: { data: CustomerPoData }) {
               enabled={data.canEdit && !data.demoMode}
             />
           </details>
-          <details className="mt-4 border-t border-slate-200 pt-4">
-            <summary className="cursor-pointer text-sm font-semibold">
-              Dokumen PO ({p.documents.length})
-            </summary>
-            <div className="mt-3 space-y-2">
-              {p.documents.map((d) => (
-                <a
-                  key={d.id}
-                  href={`/api/documents/${d.id}/download`}
-                  className="flex items-center gap-2 text-sm text-teal-800 underline"
-                >
-                  <FileText size={16} />
-                  {d.name} · {d.date}
-                </a>
-              ))}
-              {!p.documents.length && (
-                <p className="text-sm text-slate-500">Belum ada dokumen PO.</p>
-              )}
-            </div>
-            {data.canEdit && !data.demoMode && (
-              <DocumentUpload projectId={p.id} category="PURCHASE_ORDER" />
-            )}
-          </details>
+          <PoDocuments
+            projectId={p.id}
+            documents={p.documents}
+            canManage={data.canEdit && !data.demoMode}
+          />
           <details className="mt-4 border-t border-slate-200 pt-4">
             <summary className="cursor-pointer text-sm font-semibold">
               Riwayat update PO

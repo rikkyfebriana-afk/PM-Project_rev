@@ -5,8 +5,116 @@ import { hasFullAccess } from '@/lib/auth/roles';
 import { prisma } from '@/lib/prisma';
 import { lockEditableProject } from '@/lib/operations/transaction';
 import type { MutationState } from '@/lib/operations/validation';
-import { customerPoSchema } from '@/lib/customer-po/validation';
+import {
+  customerPoSchema,
+  customerPoDocumentDeleteSchema,
+} from '@/lib/customer-po/validation';
 import { dateOnlyInTimeZone } from '@/lib/business-date';
+
+class CustomerPoDocumentError extends Error {}
+
+export async function deleteCustomerPoDocument(
+  _state: MutationState,
+  form: FormData,
+): Promise<MutationState> {
+  const user = await getCurrentUser();
+  if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
+    return {
+      status: 'error',
+      message:
+        'Hanya Admin atau Project Manager yang dapat menghapus dokumen PO.',
+    };
+  const parsed = customerPoDocumentDeleteSchema.safeParse(
+    Object.fromEntries(form),
+  );
+  if (!parsed.success)
+    return {
+      status: 'error',
+      message: 'Pilih dokumen PO dan konfirmasi penghapusannya.',
+    };
+  const { projectId, documentId } = parsed.data;
+  try {
+    const duplicate = await prisma.$transaction(
+      async (tx) => {
+        // Use the same project -> document lock order as upload completion/archival.
+        // Cleanup of an uploaded PO is also allowed on Closed/Cancelled projects.
+        await lockEditableProject(tx, projectId, user);
+        await tx.$queryRaw`
+        SELECT "id" FROM "Document"
+        WHERE "id"=${documentId} AND "projectId"=${projectId} FOR UPDATE
+      `;
+        const document = await tx.document.findFirst({
+          where: { id: documentId, projectId, category: 'PURCHASE_ORDER' },
+          select: {
+            id: true,
+            originalName: true,
+            status: true,
+            deletedAt: true,
+          },
+        });
+        if (!document || document.status !== 'READY')
+          throw new CustomerPoDocumentError(
+            'Dokumen PO tidak ditemukan atau belum siap.',
+          );
+        if (document.deletedAt) return true;
+        const deletedAt = new Date();
+        const result = await tx.document.updateMany({
+          where: {
+            id: documentId,
+            projectId,
+            category: 'PURCHASE_ORDER',
+            status: 'READY',
+            deletedAt: null,
+          },
+          data: { deletedAt },
+        });
+        if (result.count !== 1)
+          throw new CustomerPoDocumentError(
+            'Dokumen telah berubah. Muat ulang daftar dokumen PO.',
+          );
+        await tx.auditLog.create({
+          data: {
+            userId: user.id,
+            projectId,
+            entityType: 'Document',
+            entityId: document.id,
+            action: 'CUSTOMER_PO_DOCUMENT_DELETED',
+            metadata: {
+              originalName: document.originalName,
+              category: 'PURCHASE_ORDER',
+              deletedAt: deletedAt.toISOString(),
+            },
+          },
+        });
+        return false;
+      },
+      { maxWait: 10000, timeout: 15000 },
+    );
+    for (const path of [
+      '/customer-po',
+      '/dashboard',
+      '/projects',
+      `/projects/${projectId}`,
+      '/reports',
+      '/reports/customer',
+    ])
+      revalidatePath(path);
+    return {
+      status: 'success',
+      message: duplicate
+        ? 'Dokumen PO ini sudah dihapus.'
+        : 'Dokumen PO berhasil dihapus.',
+    };
+  } catch (error) {
+    return {
+      status: 'error',
+      message:
+        error instanceof CustomerPoDocumentError
+          ? error.message
+          : 'Dokumen PO belum dapat dihapus. Muat ulang halaman lalu coba lagi.',
+    };
+  }
+}
 
 export async function saveCustomerPo(
   _state: MutationState,
@@ -16,7 +124,8 @@ export async function saveCustomerPo(
   if (!user || !hasFullAccess(user.role) || isLocalDemoMode())
     return {
       status: 'error',
-      message: 'Hanya Admin atau Project Manager yang dapat memperbarui PO Customer.',
+      message:
+        'Hanya Admin atau Project Manager yang dapat memperbarui PO Customer.',
     };
   const parsed = customerPoSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success)

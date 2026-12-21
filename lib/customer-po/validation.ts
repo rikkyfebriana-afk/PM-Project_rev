@@ -14,6 +14,11 @@ export const poStatusLabels: Record<string, string> = {
   COMPLETED: 'Selesai',
   CANCELLED: 'Dibatalkan',
 };
+export const customerPoDocumentDeleteSchema = z.object({
+  projectId: z.string().trim().min(1).max(100),
+  documentId: z.string().trim().min(1).max(128),
+  confirm: z.literal('yes'),
+});
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)

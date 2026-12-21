@@ -13,6 +13,7 @@ import { smokeBoqRemoval } from './smoke-boq-removal.ts';
 import { smokeTargetDeletion } from './smoke-target-deletion.ts';
 import { smokeProjectOrders } from './smoke-project-orders.ts';
 import { smokeAuth } from './smoke-auth.ts';
+import { smokePoDocuments } from './smoke-po-documents.ts';
 
 // End-to-end requests against the isolated fixture, using the real server-rendered action forms.
 const base = 'http://localhost:3001';
@@ -1495,6 +1496,7 @@ try {
   await smokeBoardReports({request,login});
   await smokeCustomerReports({request,login});
   await smokeProjectOrders({request,login,post,actionStateForm,approveViaHttp});
+  await smokePoDocuments({request,login,post,actionStateForm});
   await smokeAuth({form,post,request});
   console.log('All HTTP acceptance checks passed.');
 } catch (error) {
