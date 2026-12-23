@@ -14,6 +14,8 @@ Perubahan kode gudang tidak mengubah kode pada baseline BoQ yang sudah disetujui
 4. Saldo gudang langsung berkurang dan material diterima proyek bertambah dalam transaksi yang sama. Pengambilan tidak menandai material sebagai terpasang. Pembuatan/approval BoQ sendiri belum mengurangi stok.
 5. Gunakan **Retur ke gudang** pada transaksi pengambilan asal untuk mengembalikan material yang belum terpakai. Saldo gudang bertambah dan material diterima proyek berkurang. Material yang sudah terpasang tidak dapat diretur sebelum data pemasangannya direkonsiliasi.
 
+Pada **Barang masuk / saldo awal**, gunakan **Cari material untuk barang masuk** untuk mencari kode, nama, atau lokasi/rak, lalu pilih material dari daftar yang telah disaring. Pencarian tidak membedakan huruf besar/kecil. Mengubah atau mengosongkan pencarian membatalkan pilihan sebelumnya sehingga material harus dipilih kembali. Menekan Enter pada kotak pencarian tidak mengirim transaksi. Jika hasil kosong, ubah atau hapus kata pencarian.
+
 Pengambilan dibatasi oleh saldo tersedia dan sisa kebutuhan BoQ proyek. Stok tidak dapat menjadi negatif. Retur tidak boleh melebihi pengambilan asal setelah memperhitungkan retur sebelumnya. Pengambilan pada BoQ draft, material nonaktif, serta proyek yang sudah ditutup/dibatalkan atau diarsipkan ditolak.
 
 Retur historis tetap dapat dicatat meskipun proyek sudah ditutup/diarsipkan, material telah dinonaktifkan, atau baseline BoQ telah diganti. Retur tetap merujuk transaksi pengambilan asal dan hanya berlaku untuk material yang belum terpasang.

@@ -40,13 +40,23 @@ function CreateItemForm({ demo }: { demo: boolean }) {
 function ReceiveForm({ data, requestId, actorName }: FormProps) {
   const [state, action, pending] = useActionState(receiveWarehouseStock, idleState);
   const [itemId, setItemId] = useState('');
-  const item = data.items.find(row => row.id === itemId);
+  const [materialSearch, setMaterialSearch] = useState('');
+  const searchQuery = normalized(materialSearch);
+  const matchingItems = data.items.filter(row => normalized(`${row.code} ${row.description} ${row.location}`).includes(searchQuery));
+  const item = matchingItems.find(row => row.id === itemId);
   return <form action={action} className="mt-4 space-y-3">
     <input type="hidden" name="requestId" value={requestId} />
     <input type="hidden" name="expectedUnit" value={item?.unit ?? ''} />
     <fieldset disabled={data.demoMode || pending || !data.items.length} className="grid gap-3 sm:grid-cols-2">
-      <Field label="Material gudang"><select className={inputClass} name="warehouseItemId" value={itemId} required onChange={event => setItemId(event.target.value)}>
-        <option value="">Pilih material gudang</option>{data.items.map(row => <option key={row.id} value={row.id}>{row.code} — {row.description} · {row.quantity} {row.unit}</option>)}
+      <div className="sm:col-span-2">
+        <Field label="Cari material untuk barang masuk"><div className="relative">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-2.5 size-4 text-slate-400" />
+          <input type="search" className={`${inputClass} pl-9`} value={materialSearch} aria-describedby="warehouse-receipt-search-results" placeholder="Cari kode, nama, atau lokasi / rak material" onChange={event => { setMaterialSearch(event.target.value); setItemId(''); }} onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }} />
+        </div></Field>
+        <p id="warehouse-receipt-search-results" role="status" className="mt-2 text-xs text-slate-500">{searchQuery ? matchingItems.length ? `${matchingItems.length} material ditemukan. Pilih material pada daftar di bawah.` : 'Tidak ada material sesuai pencarian. Ubah atau hapus kata pencarian.' : 'Ketik kode, nama, atau lokasi / rak, lalu pilih material gudang.'}</p>
+      </div>
+      <Field label="Material gudang"><select className={inputClass} name="warehouseItemId" value={item?.id ?? ''} required disabled={!matchingItems.length} onChange={event => setItemId(event.target.value)}>
+        <option value="">Pilih material gudang</option>{matchingItems.map(row => <option key={row.id} value={row.id}>{row.code} — {row.description} · {row.quantity} {row.unit}</option>)}
       </select></Field>
       <Field label={`Jumlah masuk${item ? ` (${item.unit})` : ''}`}><input {...quantityInput} name="quantity" defaultValue="1" /></Field>
       <TransactionFields actorName={actorName} referenceLabel="Nomor penerimaan / saldo awal" />
